@@ -1,8 +1,11 @@
 import type { ProductEvent } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import type { LogoAvatarActivity } from "./logo-avatar-activity.js";
 import {
   initialLogoAvatarSignals,
+  listeningActivity,
   logoAvatarActivity,
+  logoAvatarPose,
   reduceLogoAvatarSignals,
 } from "./logo-avatar-activity.js";
 
@@ -30,8 +33,86 @@ const started = () =>
     event(1, "run.started", { trigger: "user" }),
   );
 
+type Step = [ProductEvent["type"], ProductEvent["payload"]?];
+const tool = (name: string): Step => ["agent.tool.called", { name, executionId: name }];
+const played = (steps: Step[]) =>
+  logoAvatarActivity(
+    steps.reduce(
+      (state, [type, payload], index) =>
+        reduceLogoAvatarSignals(state, event(index + 1, type, payload)),
+      initialLogoAvatarSignals("bot-1"),
+    ),
+  );
+const start: Step = ["run.started", { trigger: "user" }];
+
+describe("character state from an event sequence", () => {
+  it.each<[string, Step[], LogoAvatarActivity]>([
+    ["no run", [], "idle"],
+    ["a run that just started", [start], "working"],
+    [
+      "a reported thinking marker",
+      [start, ["thread.meta", { activity: { thinking: true } }]],
+      "thinking",
+    ],
+    [
+      "streamed reply text",
+      [start, ["thread.progress", { delta: "Hi", streaming: true }]],
+      "talking",
+    ],
+    ["a read tool", [start, tool("read_file")], "reading"],
+    ["a file write", [start, tool("write_file")], "writing"],
+    ["a computer tool", [start, tool("browser_act")], "computer"],
+    ["any other tool", [start, tool("send_email")], "working"],
+    ["a question for the person", [start, ["run.waiting_input"]], "waiting"],
+    ["a takeover request", [start, ["computer.takeover.requested"]], "waiting"],
+    ["a failed run", [start, ["run.failed"]], "error"],
+    ["a cancelled run", [start, tool("read_file"), ["run.cancelled"]], "idle"],
+    ["a finish after tool work", [start, tool("read_file"), ["run.completed"]], "success"],
+    [
+      "a plain reply finishing",
+      [start, ["thread.progress", { delta: "Hi", streaming: true }], ["run.completed"]],
+      "idle",
+    ],
+    ["background work", [["run.started", { trigger: "tickets" }], tool("read_file")], "idle"],
+    [
+      "background work finishing",
+      [["run.started", { trigger: "tickets" }], tool("read_file"), ["run.completed"]],
+      "idle",
+    ],
+  ])("%s shows %s", (_, steps, expected) => {
+    expect(played(steps)).toBe(expected);
+  });
+
+  it("forgets a previous run's tool work when the next run starts", () => {
+    expect(played([start, tool("read_file"), ["run.completed"], start, ["run.completed"]])).toBe(
+      "idle",
+    );
+  });
+
+  it.each<[LogoAvatarActivity, LogoAvatarActivity]>([
+    ["idle", "listening"],
+    ["success", "listening"],
+    ["error", "listening"],
+    ["working", "working"],
+    ["talking", "talking"],
+    ["thinking", "thinking"],
+    ["waiting", "waiting"],
+    ["computer", "computer"],
+  ])("a person typing to a bot showing %s makes it show %s", (activity, expected) => {
+    expect(listeningActivity(activity, true)).toBe(expected);
+    expect(listeningActivity(activity, false)).toBe(activity);
+  });
+
+  it("draws the new states on the logo with the nearest pose it knows", () => {
+    expect(logoAvatarPose("listening")).toBe("idle");
+    expect(logoAvatarPose("success")).toBe("idle");
+    expect(logoAvatarPose("talking")).toBe("writing");
+    expect(logoAvatarPose("reading")).toBe("reading");
+  });
+});
+
 describe("logo avatar activity from public events", () => {
-  it("follows confirmed reading, reply streaming, computer use and completion", () => {
+  it("follows confirmed reading, reply talking, computer use and a successful finish", () => {
     let state = started();
     expect(logoAvatarActivity(state)).toBe("working");
     state = reduceLogoAvatarSignals(
@@ -52,14 +133,14 @@ describe("logo avatar activity from public events", () => {
       state,
       event(4, "thread.progress", { delta: "The summary is", streaming: true }),
     );
-    expect(logoAvatarActivity(state)).toBe("writing");
+    expect(logoAvatarActivity(state)).toBe("talking");
     state = reduceLogoAvatarSignals(
       state,
       event(5, "agent.tool.called", { name: "computer_act", executionId: "computer-1" }),
     );
     expect(logoAvatarActivity(state)).toBe("computer");
     state = reduceLogoAvatarSignals(state, event(6, "run.completed"));
-    expect(logoAvatarActivity(state)).toBe("idle");
+    expect(logoAvatarActivity(state)).toBe("success");
   });
 
   it.each(["read_file", "web_fetch", "read_history", "skill_read"])(
@@ -198,7 +279,7 @@ describe("genuine coarse thinking activity", () => {
       state,
       event(5, "thread.progress", { streaming: true, delta: "Reply" }),
     );
-    expect(logoAvatarActivity(state)).toBe("writing");
+    expect(logoAvatarActivity(state)).toBe("talking");
     expect(state.thinking).toBe(false);
     state = reduceLogoAvatarSignals(
       state,

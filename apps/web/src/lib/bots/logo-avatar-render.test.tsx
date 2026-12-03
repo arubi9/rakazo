@@ -67,10 +67,10 @@ async function mount(status?: string) {
   );
 }
 const live = () => container.querySelector<SVGSVGElement>('[data-testid="live"] svg')!;
-it("projects production feed events into the live avatar and subscribes only live Rakazo consumers", async () => {
+it("projects production feed events into the live avatar and subscribes each avatar once", async () => {
   const subscribe = vi.spyOn(webLogoAvatarActivity, "subscribe");
   await mount();
-  expect(subscribe).toHaveBeenCalledTimes(1);
+  expect(subscribe).toHaveBeenCalledTimes(5);
   expect(live().dataset.activity).toBe("idle");
   await act(async () => webLogoAvatarActivity.hydrate("chat", snapshot));
   const steps = [
@@ -80,6 +80,7 @@ it("projects production feed events into the live avatar and subscribes only liv
     [event(4, "agent.tool.completed", { executionId: "screen" }), "reading"],
     [event(5, "agent.tool.completed", { executionId: "read" }), "working"],
     [event(6, "thread.meta", { activity: { thinking: true } }), "thinking"],
+    // The logo draws a streamed reply (talking) with its writing pose.
     [event(7, "thread.progress", { streaming: true, delta: "A reply" }), "writing"],
     [event(8, "thread.message.created", { role: "bot" }), "working"],
     [event(9, "thread.meta", { activity: { thinking: true } }), "thinking"],
@@ -99,7 +100,7 @@ it("projects production feed events into the live avatar and subscribes only liv
     expect(live().dataset.activity).toBe(expected);
     expect(live().dataset.working).toBe(String(expected !== "idle" && expected !== "error"));
   }
-  expect(subscribe).toHaveBeenCalledTimes(1);
+  expect(subscribe).toHaveBeenCalledTimes(5);
 });
 it("retains the live pose through overlapping feed hydration, hidden updates and reconnect", async () => {
   await mount();

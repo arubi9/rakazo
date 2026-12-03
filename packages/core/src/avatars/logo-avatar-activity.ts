@@ -1,5 +1,6 @@
 import { hasThinkingActivityMarker, parseBotAvatarValue } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, isRunWaitingOnUser, isRunWorking } from "../runs/run-state.js";
+import type { OrganicAvatarPose } from "./avatar-shape.js";
 
 /** Minimal public stream fields used by web and native activity projections. */
 export interface LogoAvatarEvent {
@@ -11,16 +12,64 @@ export interface LogoAvatarEvent {
   payload: Record<string, unknown>;
 }
 
-/** Activity derives only from explicit public run/tool/provider lifecycle events. */
+/**
+ * Activity derives only from explicit public run/tool/provider lifecycle events, except
+ * `listening`, which a client lays over a quiet bot while its person types to it.
+ */
 export type LogoAvatarActivity =
   | "idle"
+  | "listening"
+  | "thinking"
+  | "talking"
+  | "working"
   | "reading"
   | "writing"
-  | "thinking"
   | "computer"
-  | "working"
   | "waiting"
+  | "success"
   | "error";
+
+/** The poses the drawn Rakazo logo knows; the others borrow the nearest one. */
+export type LogoAvatarPose = Exclude<LogoAvatarActivity, "listening" | "talking" | "success">;
+
+export function logoAvatarPose(activity: LogoAvatarActivity): LogoAvatarPose {
+  if (activity === "listening" || activity === "success") return "idle";
+  if (activity === "talking") return "writing";
+  return activity;
+}
+
+/** Busy states: the bot is doing the work, not resting, waiting or reacting to its end. */
+export function isLogoAvatarBusy(activity: LogoAvatarActivity): boolean {
+  return BUSY.has(activity);
+}
+const BUSY = new Set<LogoAvatarActivity>([
+  "thinking",
+  "talking",
+  "working",
+  "reading",
+  "writing",
+  "computer",
+]);
+
+/** The body an organic avatar bends into for an activity; work moves it without bending it. */
+export function organicAvatarPoseFor(activity: LogoAvatarActivity): OrganicAvatarPose {
+  if (activity === "listening" || activity === "waiting") return "perked";
+  if (activity === "thinking") return "round";
+  if (activity === "talking") return "speaking";
+  if (activity === "success") return "lifted";
+  if (activity === "error") return "drooped";
+  return "rest";
+}
+
+/** A person typing to a bot is listened to only while the bot has nothing else to show. */
+export function listeningActivity(
+  activity: LogoAvatarActivity,
+  listening: boolean,
+): LogoAvatarActivity {
+  return listening && (activity === "idle" || activity === "success" || activity === "error")
+    ? "listening"
+    : activity;
+}
 
 /** Logo activity displayed by the selected avatar. */
 export function botAvatarActivity(
@@ -48,6 +97,10 @@ export interface LogoAvatarSignals {
   composing: boolean;
   thinking: boolean;
   tools: readonly { executionId: string; name: string }[];
+  /** The run called a tool since it started, so finishing it was real work. */
+  usedTools: boolean;
+  /** Its completion was seen live after tool work; the store clears this after a moment. */
+  succeeded: boolean;
   cursor: number;
   background: boolean;
 }
@@ -59,6 +112,8 @@ export function initialLogoAvatarSignals(botId: string): LogoAvatarSignals {
     composing: false,
     thinking: false,
     tools: [],
+    usedTools: false,
+    succeeded: false,
     cursor: -1,
     background: false,
   };
@@ -84,6 +139,7 @@ const COMPUTER_TOOLS = new Set([
 export function logoAvatarActivity(signals: LogoAvatarSignals): LogoAvatarActivity {
   if (signals.background) return "idle";
   if (signals.status === "failed") return "error";
+  if (signals.status === "completed" && signals.succeeded) return "success";
   if (isRunWaitingOnUser(signals.status)) return "waiting";
   if (!isRunWorking(signals.status)) return "idle";
   const tool = signals.tools.at(-1)?.name;
@@ -91,7 +147,7 @@ export function logoAvatarActivity(signals: LogoAvatarSignals): LogoAvatarActivi
   if (tool && READING_TOOLS.has(tool)) return "reading";
   if (tool && WRITING_TOOLS.has(tool)) return "writing";
   if (tool) return "working";
-  if (signals.composing) return "writing";
+  if (signals.composing) return "talking";
   if (signals.thinking) return "thinking";
   return "working";
 }
@@ -112,6 +168,8 @@ export function reduceLogoAvatarSignals(
       runId: event.runId,
       status: "running",
       tools: [],
+      usedTools: false,
+      succeeded: false,
       composing: false,
       thinking: false,
       background: isBackgroundRunTrigger(String(event.payload.trigger ?? "")),
@@ -123,7 +181,14 @@ export function reduceLogoAvatarSignals(
     event.type === "run.cancelled" ||
     event.type === "run.failed"
   ) {
-    return { ...next, status: event.type.slice(4), tools: [], composing: false, thinking: false };
+    return {
+      ...next,
+      status: event.type.slice(4),
+      tools: [],
+      composing: false,
+      thinking: false,
+      succeeded: event.type === "run.completed" && previous.usedTools,
+    };
   }
   if (
     event.type === "run.waiting_input" ||
@@ -148,6 +213,7 @@ export function reduceLogoAvatarSignals(
       ...next,
       composing: false,
       thinking: false,
+      usedTools: true,
       tools: [
         ...previous.tools.filter((tool) => tool.executionId !== executionId),
         { name, executionId },

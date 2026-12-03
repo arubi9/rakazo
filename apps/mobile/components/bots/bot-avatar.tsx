@@ -18,6 +18,7 @@ import {
   botAvatarActivity,
   botEyeInk,
   isRunWorking,
+  logoAvatarPose,
   ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
@@ -161,7 +162,8 @@ function RakazoBotAvatar({
         ? "writing"
         : liveActivity),
   );
-  const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
+  const working =
+    isRunWorking(status) && logoAvatarPose(resolved) !== "writing" && motion !== "running";
   return (
     <View style={{ width: size, height: size }}>
       <LogoAvatar

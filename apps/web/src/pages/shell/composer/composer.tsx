@@ -65,6 +65,7 @@ import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
+import { useComposerListening } from "./use-composer-listening";
 import { useComposerTriggers } from "./use-composer-triggers";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
@@ -110,6 +111,7 @@ const ComposerBody = memo(function Composer({
   sendColors,
   modelPicker,
   docked = false,
+  listenerBotId,
 }: {
   activeName?: string;
   running: boolean;
@@ -159,6 +161,8 @@ const ComposerBody = memo(function Composer({
   modelPicker?: ReactNode;
   /** Floating over an open page instead of sitting under the chat. */
   docked?: boolean;
+  /** The one bot reading along as the person types: a direct chat's bot. */
+  listenerBotId?: string;
 }) {
   const { t } = useLingui();
   const [composition, setComposition] = useState(() => ({
@@ -173,6 +177,7 @@ const ComposerBody = memo(function Composer({
     end: number;
   } | null>(null);
   const draft = composition.text;
+  useComposerListening(listenerBotId, draft);
   const mentionBindings = composition.bindings;
   const compositionRef = useRef(composition);
   compositionRef.current = composition;

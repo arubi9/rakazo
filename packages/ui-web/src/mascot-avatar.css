@@ -1,0 +1,340 @@
+/*
+ * The organic and Avatar Studio character. Each loop is a transform animation on its own
+ * wrapper and runs for the avatar's whole life; a state only sets how far it reaches (an
+ * amplitude that transitions) and where the body and eyes rest (a transform that
+ * transitions), so any change blends from the current pose and no loop restarts. A loop
+ * with nothing to show is paused where it stands, so an idle avatar runs two: breathing,
+ * on the svg element itself so the compositor can run it, and a look track that blinks
+ * and now and then glances, holding still between moves. Lengths are in the organic 120-unit box;
+ * --rakazo-mascot-unit scales them to other view boxes.
+ */
+@property --mascot-amp-glance {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@property --mascot-amp-bob {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --mascot-amp-talk {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --mascot-amp-scan {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.rakazo-mascot-avatar {
+  --mascot-ease: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --mascot-settle: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --mascot-y: 0;
+  --mascot-sx: 1;
+  --mascot-sy: 1;
+  --mascot-tilt: 0;
+  --mascot-gaze-x: 0;
+  --mascot-gaze-y: 0;
+  --mascot-eye-sx: 1;
+  --mascot-eye-sy: 1;
+}
+
+.rakazo-mascot-accent,
+.rakazo-mascot-pose,
+.rakazo-mascot-bob,
+.rakazo-mascot-talk {
+  transform-origin: var(--mascot-floor);
+}
+
+.rakazo-mascot-eye-shape,
+.rakazo-mascot-glance {
+  transform-origin: var(--mascot-eye-origin);
+}
+
+.rakazo-mascot-pose {
+  transform: translateY(calc(var(--mascot-y) * var(--rakazo-mascot-unit)))
+    rotate(calc(var(--mascot-tilt) * var(--mascot-side, 1) * 1deg))
+    scale(var(--mascot-sx), var(--mascot-sy));
+  transition: transform 460ms var(--mascot-ease);
+}
+
+.rakazo-mascot-gaze {
+  transform: translate(
+    calc(var(--mascot-gaze-x) * var(--mascot-side, 1) * var(--rakazo-mascot-unit)),
+    calc(var(--mascot-gaze-y) * var(--rakazo-mascot-unit))
+  );
+  transition: transform 320ms var(--mascot-settle);
+}
+
+.rakazo-mascot-eye-shape {
+  transform: scale(var(--mascot-eye-sx), var(--mascot-eye-sy));
+  transition: transform 260ms var(--mascot-settle);
+}
+
+.rakazo-organic-avatar .rakazo-mascot-avatar-body {
+  d: var(--rakazo-mascot-d);
+  transition: d 520ms var(--mascot-ease);
+}
+
+.rakazo-mascot-avatar {
+  transform-origin: 50% 88%;
+  animation: mascot-breathe 4.2s ease-in-out infinite;
+}
+.rakazo-mascot-glance {
+  animation: mascot-look 9.6s ease-in-out infinite;
+  transition: --mascot-amp-glance 500ms var(--mascot-settle);
+}
+.rakazo-mascot-bob {
+  animation: mascot-bob 0.84s ease-in-out infinite paused;
+  transition: --mascot-amp-bob 360ms var(--mascot-settle);
+}
+.rakazo-mascot-talk {
+  animation: mascot-talk 0.46s linear infinite paused;
+  transition: --mascot-amp-talk 240ms var(--mascot-settle);
+}
+.rakazo-mascot-scan {
+  animation: mascot-scan 2.6s ease-in-out infinite paused;
+  transition: --mascot-amp-scan 360ms var(--mascot-settle);
+}
+
+/* Idle keeps the defaults: calm, slightly curious, breathing, blinking, glancing now and then. */
+
+/* Perked up, eyes open toward where the person is typing. */
+.rakazo-mascot-avatar[data-activity="listening"] {
+  --mascot-y: -2;
+  --mascot-sy: 1.02;
+  --mascot-tilt: 4;
+  --mascot-gaze-y: 3;
+  --mascot-eye-sy: 1.08;
+}
+
+/* Rounder, eyes become dots looking up and away, glancing as it considers. */
+.rakazo-mascot-avatar[data-activity="thinking"] {
+  --mascot-tilt: -5;
+  --mascot-gaze-x: 5;
+  --mascot-gaze-y: -6;
+  --mascot-eye-sy: 0.3;
+}
+
+/* A quick squash-and-stretch cadence while the reply streams. */
+.rakazo-mascot-avatar[data-activity="talking"] {
+  --mascot-gaze-y: 1;
+  --mascot-eye-sy: 0.94;
+}
+
+/* Kicked into gear: a steady bounce, eyes set on the task. */
+.rakazo-mascot-avatar[data-activity="working"] {
+  --mascot-gaze-y: 2;
+  --mascot-eye-sy: 0.86;
+}
+
+/* Eyes lowered and narrowed, sweeping across lines. */
+.rakazo-mascot-avatar[data-activity="reading"] {
+  --mascot-gaze-y: 4;
+  --mascot-eye-sy: 0.7;
+}
+
+/* Head down over the work, small quick nods. */
+.rakazo-mascot-avatar[data-activity="writing"] {
+  --mascot-tilt: 2;
+  --mascot-gaze-y: 6;
+  --mascot-eye-sy: 0.62;
+}
+
+/* Wide eyes tracking a screen, a light working bounce. */
+.rakazo-mascot-avatar[data-activity="computer"] {
+  --mascot-gaze-y: -1;
+  --mascot-eye-sx: 1.1;
+}
+
+/* Head tilted, eyes wide on the person, a gentle hop asking for them. */
+.rakazo-mascot-avatar[data-activity="waiting"] {
+  --mascot-y: -1;
+  --mascot-tilt: 8;
+  --mascot-gaze-y: -2;
+  --mascot-eye-sy: 1.1;
+}
+
+/* Lifted, eyes squeezed into a happy squint. */
+.rakazo-mascot-avatar[data-activity="success"] {
+  --mascot-y: -3;
+  --mascot-sy: 1.04;
+  --mascot-gaze-y: -4;
+  --mascot-eye-sx: 1.35;
+  --mascot-eye-sy: 0.24;
+}
+
+/* Slumped and tilted, eyes drooping low. */
+.rakazo-mascot-avatar[data-activity="error"] {
+  --mascot-y: 2;
+  --mascot-sx: 1.04;
+  --mascot-sy: 0.95;
+  --mascot-tilt: -6;
+  --mascot-gaze-y: 4;
+  --mascot-eye-sy: 0.55;
+}
+
+/* How far each loop reaches per state; a loop at zero is paused where it stands. */
+/* Every state keeps blinking; only some glance. */
+.rakazo-mascot-avatar:not(
+    [data-activity="idle"],
+    [data-activity="thinking"],
+    [data-activity="waiting"]
+  )
+  .rakazo-mascot-glance {
+  --mascot-amp-glance: 0;
+}
+.rakazo-mascot-avatar[data-activity="thinking"] .rakazo-mascot-glance {
+  --mascot-amp-glance: 0.7;
+}
+.rakazo-mascot-avatar[data-activity="waiting"] .rakazo-mascot-glance {
+  --mascot-amp-glance: 0.5;
+}
+
+.rakazo-mascot-avatar[data-activity="working"] .rakazo-mascot-bob {
+  --mascot-amp-bob: 1;
+  animation-play-state: running;
+}
+.rakazo-mascot-avatar[data-activity="writing"] .rakazo-mascot-bob {
+  --mascot-amp-bob: 0.6;
+  animation-play-state: running;
+}
+.rakazo-mascot-avatar:is([data-activity="computer"], [data-activity="waiting"]) .rakazo-mascot-bob {
+  --mascot-amp-bob: 0.35;
+  animation-play-state: running;
+}
+.rakazo-mascot-avatar[data-activity="reading"] .rakazo-mascot-bob {
+  --mascot-amp-bob: 0.25;
+  animation-play-state: running;
+}
+
+.rakazo-mascot-avatar[data-activity="talking"] .rakazo-mascot-talk {
+  --mascot-amp-talk: 1;
+  animation-play-state: running;
+}
+
+.rakazo-mascot-avatar[data-activity="reading"] .rakazo-mascot-scan {
+  --mascot-amp-scan: 1;
+  animation-play-state: running;
+}
+.rakazo-mascot-avatar[data-activity="computer"] .rakazo-mascot-scan {
+  --mascot-amp-scan: 0.8;
+  animation-play-state: running;
+}
+
+/* Offscreen and hidden-tab avatars draw no frames; small and reduced-motion ones hold a pose. */
+.rakazo-mascot-avatar[data-paused="true"],
+.rakazo-mascot-avatar[data-paused="true"]
+  :is(.rakazo-mascot-glance, .rakazo-mascot-bob, .rakazo-mascot-talk, .rakazo-mascot-scan) {
+  animation-play-state: paused;
+}
+.rakazo-mascot-avatar[data-still="true"],
+.rakazo-mascot-avatar[data-still="true"] * {
+  animation: none;
+  transition: none;
+}
+
+/*
+ * Breathe in, hold, breathe out, rest. Fixed values on the svg box let the compositor run
+ * it off the main thread, so it is the same in every state.
+ */
+@keyframes mascot-breathe {
+  0%,
+  70%,
+  100% {
+    transform: none;
+  }
+  22%,
+  46% {
+    transform: translateY(-0.75%) scale(1.016, 1.028);
+  }
+}
+
+/* Two blinks and two curious glances, one each way, on one track. */
+@keyframes mascot-look {
+  0%,
+  12.6%,
+  14.4%,
+  30%,
+  52%,
+  58.6%,
+  60.4%,
+  70%,
+  92%,
+  100% {
+    transform: none;
+  }
+  13.5%,
+  59.5% {
+    transform: scaleY(0.08);
+  }
+  36%,
+  46% {
+    transform: translateX(
+      calc(var(--mascot-amp-glance) * 5 * var(--mascot-side, 1) * var(--rakazo-mascot-unit))
+    );
+  }
+  76%,
+  86% {
+    transform: translateX(
+      calc(var(--mascot-amp-glance) * -3.5 * var(--mascot-side, 1) * var(--rakazo-mascot-unit))
+    );
+  }
+}
+
+@keyframes mascot-bob {
+  0%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: translateY(calc(var(--mascot-amp-bob) * -3 * var(--rakazo-mascot-unit)))
+      scale(1, calc(1 + var(--mascot-amp-bob) * 0.035));
+  }
+}
+
+@keyframes mascot-talk {
+  0%,
+  100% {
+    transform: none;
+  }
+  22% {
+    transform: scale(
+      calc(1 + var(--mascot-amp-talk) * 0.035),
+      calc(1 - var(--mascot-amp-talk) * 0.06)
+    );
+  }
+  45% {
+    transform: scale(
+      calc(1 + var(--mascot-amp-talk) * 0.01),
+      calc(1 - var(--mascot-amp-talk) * 0.015)
+    );
+  }
+  70% {
+    transform: scale(
+      calc(1 + var(--mascot-amp-talk) * 0.028),
+      calc(1 - var(--mascot-amp-talk) * 0.05)
+    );
+  }
+}
+
+@keyframes mascot-scan {
+  0%,
+  100% {
+    transform: translateX(calc(var(--mascot-amp-scan) * -4.5 * var(--rakazo-mascot-unit)));
+  }
+  72% {
+    transform: translateX(calc(var(--mascot-amp-scan) * 4.5 * var(--rakazo-mascot-unit)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rakazo-mascot-avatar,
+  .rakazo-mascot-avatar * {
+    animation: none;
+    transition: none;
+  }
+}

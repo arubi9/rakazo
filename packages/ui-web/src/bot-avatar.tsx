@@ -1,18 +1,16 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
 import { BOT_COLOR_LIST, BOT_COLORS } from "@rakazo/contracts";
-import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
+import type { LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
-  avatarPhaseMs,
-  avatarSharedTimeMs,
-  botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
-  isRunWorking,
+  isLogoAvatarBusy,
   ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
   organicAvatarPath,
+  organicAvatarPoseFor,
   resolvePersonaColorDef,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
@@ -20,13 +18,11 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
-import type { ComponentProps, CSSProperties } from "react";
-import { memo, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { memo, useMemo } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
-import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
-import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
+import { eyeFill, MascotAvatar } from "./mascot-avatar.js";
 import "./styles.css";
 
 export type { BotColorDef };
@@ -98,10 +94,10 @@ export const BotAvatar = memo(function BotAvatar({
   identity = "",
   className,
 }: BotAvatarProps) {
-  const isWorking = isRunWorking(status);
-
   const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
   const effectiveId = identity || parsed.color || "agent";
+  const live = useBotAvatarActivity(effectiveId, status);
+  const shown = activity ?? live;
 
   const colorDef = useMemo(
     () => resolvePersonaColorDef(effectiveId, parsed.color),
@@ -109,16 +105,19 @@ export const BotAvatar = memo(function BotAvatar({
   );
 
   if (parsed.isImage && parsed.imageUrl) {
+    const busy = isLogoAvatarBusy(shown);
     return (
       <div
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
-        data-working={isWorking}
+        data-activity={shown}
+        data-working={busy}
+        data-still={size < 24}
         style={{ width: size, height: size }}
       >
         <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
           <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
         </div>
-        {isWorking ? (
+        {busy ? (
           <svg
             className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
             style={{
@@ -146,16 +145,14 @@ export const BotAvatar = memo(function BotAvatar({
   }
 
   if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
-    const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
-      <Avatar
+      <LogoAvatar
         // Another bot brings new CSS loops; a fresh avatar joins them to the shared clock.
         key={effectiveId}
         avatarValue={color ? colorDef.hex : undefined}
         identity={effectiveId}
         size={size}
-        activity={activity}
-        status={status}
+        activity={shown}
         className={className}
       />
     );
@@ -166,7 +163,7 @@ export const BotAvatar = memo(function BotAvatar({
         color={colorDef.hex}
         identity={effectiveId}
         size={size}
-        isWorking={isWorking}
+        activity={shown}
         className={className}
       />
     );
@@ -180,187 +177,42 @@ export const BotAvatar = memo(function BotAvatar({
       viewBox={VIEWBOX}
       eyes={SHIPPED_BOT_AVATAR_EYES}
       size={size}
-      isWorking={isWorking}
+      activity={shown}
       className={cn("rakazo-shape-avatar", className)}
     />
   );
 });
 
-/** Only live Rakazo consumers subscribe to public activity updates. */
-function LiveLogoAvatar({
-  status,
-  ...props
-}: ComponentProps<typeof LogoAvatar> & { status?: string }) {
-  const activity = useBotAvatarActivity(props.identity ?? "", status);
-  return <LogoAvatar {...props} activity={activity} />;
-}
-
 function OrganicAvatar({
   color,
   identity,
+  activity,
   className,
   ...props
 }: {
   color: string;
   identity?: string;
   size: number;
-  isWorking: boolean;
+  activity: LogoAvatarActivity;
   className?: string;
 }) {
   const seed = avatarIdentitySeed(identity || color || DEFAULT_BOT_AVATAR_COLOR);
+  const bodyPose = organicAvatarPoseFor(activity);
+  const pose = useMemo(() => organicAvatarPath(seed, 0, bodyPose), [seed, bodyPose]);
   return (
     <MascotAvatar
       {...props}
       color={color}
       seed={seed}
       body={organicAvatarPath(seed)}
-      morph={organicAvatarPath(seed, 0.42)}
+      pose={pose}
       viewBox={ORGANIC_AVATAR_VIEWBOX}
       eyes={ORGANIC_AVATAR_EYES}
       eyeTilt={organicAvatarEyeTilt(seed)}
+      activity={activity}
       className={cn("rakazo-organic-avatar", className)}
     />
   );
-}
-
-/** A body with bar eyes that moves while its bot works; the seed picks the motion. */
-function MascotAvatar({
-  color,
-  seed,
-  body,
-  morph,
-  viewBox,
-  eyes,
-  eyeTilt = 0,
-  size,
-  isWorking,
-  className,
-}: {
-  color: string;
-  seed: number;
-  body: string;
-  morph?: string;
-  viewBox: string;
-  eyes: AvatarEyes;
-  eyeTilt?: number;
-  size: number;
-  isWorking: boolean;
-  className?: string;
-}) {
-  const reducedMotion = useSyncExternalStore(
-    subscribeToReducedMotion,
-    reducedMotionSnapshot,
-    () => false,
-  );
-  const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
-  const morphMs = 4800 + (seed % 24) * 100;
-  // The CSS loops take their timing from the shape family alone; this offset keeps two
-  // different bots of one family from moving in unison while copies of one bot still match.
-  const phaseMs = avatarPhaseMs(seed);
-  useLayoutEffect(() => {
-    const svg = ref.current;
-    if (!svg) return;
-    // Every copy of a bot's avatar moves together, however long each has been on screen.
-    syncAvatarAnimations(svg, phaseMs);
-    // jsdom has no SMIL clock, so these are optional.
-    if (!visible) {
-      svg.pauseAnimations?.();
-      return;
-    }
-    svg.unpauseAnimations?.();
-    svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
-  }, [ref, visible, isWorking, reducedMotion, morphMs, phaseMs]);
-  const eyeOrigin = `${(eyes.leftCx + eyes.rightCx) / 2}px ${eyes.cy}px`;
-  const unit = viewBoxWidth(viewBox) / viewBoxWidth(ORGANIC_AVATAR_VIEWBOX);
-
-  return (
-    <svg
-      ref={ref}
-      viewBox={viewBox}
-      aria-hidden="true"
-      className={cn("rakazo-mascot-avatar overflow-visible select-none", className)}
-      data-working={isWorking}
-      data-paused={!visible}
-      data-shape-family={seed % 10}
-      data-eye-pattern={seed % 4}
-      // Inline size so a parent's icon sizing (Button sizes bare SVGs) cannot shrink it.
-      style={
-        {
-          width: size,
-          height: size,
-          flex: "none",
-          "--rakazo-mascot-unit": `${unit}px`,
-        } as CSSProperties
-      }
-    >
-      {(["idle", "working"] as const).map((mode) => (
-        <path
-          key={mode}
-          className={`rakazo-mascot-avatar-body rakazo-mascot-avatar-body-${mode}`}
-          d={body}
-          fill={color}
-          style={
-            {
-              "--rakazo-mascot-path": `path("${body}")`,
-              filter:
-                mode === "working"
-                  ? `drop-shadow(0 0 ${Math.round(size * 0.16 * unit)}px ${color})`
-                  : "drop-shadow(0 calc(2 * var(--rakazo-mascot-unit)) calc(3 * var(--rakazo-mascot-unit)) rgba(0,0,0,.34))",
-            } as CSSProperties
-          }
-        >
-          {/* Only a working body morphs, on the svg clock the effect above sets. */}
-          {morph && !reducedMotion && mode === "working" && isWorking ? (
-            <animate
-              attributeName="d"
-              values={`${body};${morph};${body}`}
-              dur={`${morphMs}ms`}
-              repeatCount="indefinite"
-            />
-          ) : null}
-        </path>
-      ))}
-      <g transform={`rotate(${eyeTilt})`}>
-        {(["idle", "working"] as const).map((mode) => (
-          <g
-            key={mode}
-            className={`rakazo-mascot-avatar-eyes rakazo-mascot-avatar-eyes-${mode} ${eyeFill(color)}`}
-            style={{ transformOrigin: eyeOrigin }}
-          >
-            <BarEyes eyes={eyes} />
-          </g>
-        ))}
-      </g>
-    </svg>
-  );
-}
-
-function viewBoxWidth(viewBox: string): number {
-  return Number(viewBox.split(" ")[2]);
-}
-
-function BarEyes({ eyes }: { eyes: AvatarEyes }) {
-  return avatarEyeRects(eyes).map((rect) => <rect key={rect.x} {...rect} />);
-}
-
-/** Eyes are cut-outs in the page color unless the body is nearly white or black. */
-function eyeFill(bodyHex: string): string {
-  const tone = botEyeTone(bodyHex);
-  if (tone === "dark") return "fill-foreground dark:fill-background";
-  if (tone === "light") return "fill-background dark:fill-foreground";
-  return "fill-background";
-}
-
-const reducedMotionMedia = "(prefers-reduced-motion: reduce)";
-
-function reducedMotionSnapshot(): boolean {
-  return window.matchMedia(reducedMotionMedia).matches;
-}
-
-function subscribeToReducedMotion(onChange: () => void): () => void {
-  const media = window.matchMedia(reducedMotionMedia);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
 }
 
 export function BotShapePreview({
@@ -404,7 +256,9 @@ export function BotShapePreview({
         <svg viewBox={VIEWBOX} className="size-8 overflow-visible" aria-hidden="true">
           <path d={shippedBotAvatarShapePath(shapeIndex)} fill={colorDef.hex} />
           <g className={eyeFill(colorDef.hex)}>
-            <BarEyes eyes={SHIPPED_BOT_AVATAR_EYES} />
+            {avatarEyeRects(SHIPPED_BOT_AVATAR_EYES).map((rect) => (
+              <rect key={rect.x} {...rect} />
+            ))}
           </g>
         </svg>
       )}

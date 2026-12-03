@@ -27,16 +27,23 @@ export function logoAvatarStatusActivity(status?: string): LogoAvatarActivity {
   return status && isRunWorking(status) ? "working" : "idle";
 }
 
-const PRIORITY: Record<LogoAvatarActivity, number> = {
-  computer: 8,
-  writing: 7,
-  reading: 6,
-  thinking: 5,
-  working: 4,
-  waiting: 3,
-  error: 2,
-  idle: 1,
-};
+/** Concurrent runs show the most specific work, lowest first. */
+const PRIORITY: readonly LogoAvatarActivity[] = [
+  "idle",
+  "listening",
+  "error",
+  "success",
+  "waiting",
+  "working",
+  "thinking",
+  "talking",
+  "reading",
+  "writing",
+  "computer",
+];
+
+/** How long a live, tool-using completion shows as success before the bot rests. */
+export const LOGO_AVATAR_SUCCESS_MS = 2000;
 
 /**
  * Per-app live activity projection. Sources own thread lifetimes, while one cursor
@@ -81,7 +88,7 @@ export function createLogoAvatarActivityStore() {
         let selected: LogoAvatarActivity = "idle";
         for (const run of active) {
           const activity = logoAvatarActivity(run.signals);
-          if (PRIORITY[activity] > PRIORITY[selected]) selected = activity;
+          if (PRIORITY.indexOf(activity) > PRIORITY.indexOf(selected)) selected = activity;
         }
         next.set(botId, selected);
       } else {
@@ -89,7 +96,7 @@ export function createLogoAvatarActivityStore() {
           (previous, run) => (!previous || run.stamp > previous.stamp ? run : previous),
           undefined,
         );
-        next.set(botId, latest?.signals.status === "failed" ? "error" : "idle");
+        next.set(botId, latest ? logoAvatarActivity(latest.signals) : "idle");
       }
     }
     if (
@@ -102,6 +109,12 @@ export function createLogoAvatarActivityStore() {
     activities = next;
     backgroundOnly = nextBackgroundOnly;
     for (const listener of listeners) listener();
+  };
+  const settle = (threadId: string, runId: string) => {
+    const run = threads.get(threadId)?.runs.get(runId);
+    if (!run?.signals.succeeded) return;
+    run.signals = { ...run.signals, succeeded: false };
+    publish();
   };
   const own = (source: string, threadId: string) => {
     let thread = threads.get(threadId);
@@ -185,6 +198,10 @@ export function createLogoAvatarActivityStore() {
       if (previous?.signals === signals) return;
       thread.idleBots.delete(event.botId);
       thread.runs.set(event.runId, { signals, stamp: ++stamp });
+      if (signals.succeeded && !previous?.signals.succeeded) {
+        const runId = event.runId;
+        setTimeout(() => settle(event.threadId, runId), LOGO_AVATAR_SUCCESS_MS);
+      }
       if (!isRunWorking(signals.status) && !isRunWaitingOnUser(signals.status)) {
         for (const [runId, old] of thread.runs) {
           if (

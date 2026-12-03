@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LogoAvatarEvent } from "./logo-avatar-activity.js";
-import { createLogoAvatarActivityStore } from "./logo-avatar-activity-store.js";
+import {
+  createLogoAvatarActivityStore,
+  LOGO_AVATAR_SUCCESS_MS,
+} from "./logo-avatar-activity-store.js";
 
 const event = (
   seq: number,
@@ -104,7 +107,7 @@ describe("live logo avatar activity store", () => {
     );
     expect(s.getActivity("bot-a")).toBe("working");
     s.apply("chat", event(2, "thread.progress", { streaming: true, delta: "Reply" }));
-    expect(s.getActivity("bot-a")).toBe("writing");
+    expect(s.getActivity("bot-a")).toBe("talking");
     s.apply("chat", event(3, "thread.message.created", { role: "bot" }));
     expect(s.getActivity("bot-a")).toBe("working");
   });
@@ -156,7 +159,7 @@ it("retains genuine thinking across duplicate owners, resets on fresh snapshots 
   s.apply("call", event(2, "run.started", { trigger: "user" }, "run-b"));
   expect(s.getActivity("bot-a")).toBe("thinking"); // Genuine signal beats generic running.
   s.apply("call", event(3, "thread.progress", { streaming: true, delta: "Reply" }, "run-b"));
-  expect(s.getActivity("bot-a")).toBe("writing");
+  expect(s.getActivity("bot-a")).toBe("talking");
   s.apply("call", event(4, "run.completed", {}, "run-b"));
   expect(s.getActivity("bot-a")).toBe("thinking");
   s.resetSource("chat");
@@ -184,9 +187,74 @@ it("lets an idle observed chat retain generic work reported elsewhere", () => {
   s.hydrate("group", snapshot(0));
   s.apply("group", event(1, "agent.tool.called", { name: "read_file", executionId: "read" }));
   expect(s.getActivity("bot-a", "running")).toBe("reading");
+  vi.useFakeTimers();
   s.apply("group", event(2, "run.completed"));
+  expect(s.getActivity("bot-a", "running")).toBe("success");
+  vi.advanceTimersByTime(LOGO_AVATAR_SUCCESS_MS);
+  vi.useRealTimers();
   expect(s.getActivity("bot-a", "running")).toBe("working");
   expect(s.getActivity("bot-a", "idle")).toBe("idle");
+});
+
+describe("a finished run", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("shows success for a moment after live tool work, then rests and tells subscribers", () => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    let notifications = 0;
+    s.subscribe(() => notifications++);
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "agent.tool.called", { name: "write_file", executionId: "w" }));
+    s.apply("chat", event(3, "agent.tool.completed", { executionId: "w" }));
+    s.apply("chat", event(4, "run.completed"));
+    expect(s.getActivity("bot-a")).toBe("success");
+    const before = notifications;
+    vi.advanceTimersByTime(LOGO_AVATAR_SUCCESS_MS - 1);
+    expect(s.getActivity("bot-a")).toBe("success");
+    vi.advanceTimersByTime(1);
+    expect(s.getActivity("bot-a")).toBe("idle");
+    expect(notifications).toBe(before + 1);
+  });
+
+  it("lets a new run replace the success at once", () => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "agent.tool.called", { name: "read_file", executionId: "r" }));
+    s.apply("chat", event(3, "run.completed"));
+    s.apply("chat", event(4, "run.started", { trigger: "user" }, "run-b"));
+    expect(s.getActivity("bot-a")).toBe("working");
+    vi.advanceTimersByTime(LOGO_AVATAR_SUCCESS_MS);
+    expect(s.getActivity("bot-a")).toBe("working");
+  });
+
+  it("rests straight away after a reply that used no tool", () => {
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "thread.progress", { streaming: true, delta: "Hi" }));
+    s.apply("chat", event(3, "run.completed"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("never celebrates a run that only arrives finished in a snapshot", () => {
+    const s = createLogoAvatarActivityStore();
+    s.hydrate("chat", {
+      ...snapshot(5),
+      run: { id: "run-a", botId: "bot-a", status: "completed", trigger: "user" },
+    });
+    expect(s.getActivity("bot-a")).toBe("idle");
+    s.apply("chat", event(4, "run.completed"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("keeps background work quiet when it finishes", () => {
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "tickets" }));
+    s.apply("chat", event(2, "agent.tool.called", { name: "read_file", executionId: "r" }));
+    s.apply("chat", event(3, "run.completed"));
+    expect(s.getActivity("bot-a", "idle")).toBe("idle");
+  });
 });
 
 it("publishes a background-only fallback change without exposing its activity", () => {

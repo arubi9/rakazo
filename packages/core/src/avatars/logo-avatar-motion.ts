@@ -1,4 +1,4 @@
-import type { LogoAvatarActivity } from "./logo-avatar-activity.js";
+import type { LogoAvatarPose } from "./logo-avatar-activity.js";
 import { logoAvatarNeedsAttention } from "./logo-avatar-activity.js";
 import type { logoAvatarTraits } from "./logo-avatar-traits.js";
 
@@ -281,7 +281,7 @@ function phase(elapsed: number, delay: number, period: number): number {
  * Blink1 means open and .06 means closed. Reduced motion always leaves eyes open.
  */
 export function logoAvatarFrame(
-  activity: LogoAvatarActivity,
+  activity: LogoAvatarPose,
   traits: LogoAvatarTraits,
   elapsedMs: number,
   reduced = false,

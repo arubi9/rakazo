@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { avatarIdentitySeed, avatarPhaseMs } from "@rakazo/core";
 import { captureScreenshot } from "../helpers/helpers";
 
-test("photo working avatars show a visible ring while idle avatars stay plain", async ({
+test("photo working avatars show a visible ring while idle avatars only breathe", async ({
   page,
 }, testInfo) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -42,7 +42,10 @@ test("photo working avatars show a visible ring while idle avatars stay plain", 
   const idle = page.locator(".avatar-idle");
   await expect(idle).toHaveAttribute("data-working", "false");
   await expect(idle.locator(".rakazo-bot-avatar-ring")).toHaveCount(0);
-  await expect(idle.locator(".rakazo-bot-avatar-picture")).toHaveCSS("animation-name", "none");
+  await expect(idle.locator(".rakazo-bot-avatar-picture")).toHaveCSS(
+    "animation-name",
+    "rakazo-avatar-rest",
+  );
   await captureScreenshot(page, testInfo, "avatar-photo-working-and-idle");
 });
 
@@ -85,14 +88,11 @@ test("working studio shapes move their body like organic avatars, with no ring",
   const shape = page.locator(".avatar-shape-working");
   await expect(shape).toHaveAttribute("data-working", "true");
   await expect(page.locator(".rakazo-bot-avatar-ring")).toHaveCount(1);
-  await expect(shape.locator(".rakazo-mascot-avatar-body-working")).toHaveCSS("opacity", "1");
-  await expect(shape.locator(".rakazo-mascot-avatar-body-working")).toHaveCSS(
-    "animation-name",
-    /rakazo-mascot-/,
-  );
+  await expect(shape.locator(".rakazo-mascot-bob")).toHaveCSS("animation-name", "mascot-bob");
+  await expect(shape.locator(".rakazo-mascot-bob")).toHaveCSS("animation-play-state", "running");
 });
 
-test("organic avatars hold still while idle and stop working motion while offscreen or hidden", async ({
+test("organic avatars breathe and blink while idle, keep their loops through a state change and stop offscreen or hidden", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -100,99 +100,61 @@ test("organic avatars hold still while idle and stop working motion while offscr
   const avatar = page.locator(".avatar-organic");
   await expect(avatar).toBeVisible();
   const motion = () =>
-    avatar.evaluate((svg: SVGSVGElement) => {
-      const states = (mode: string) =>
-        [
-          ...svg.querySelectorAll(
-            `.rakazo-mascot-avatar-body-${mode}, .rakazo-mascot-avatar-eyes-${mode}`,
-          ),
-        ].flatMap((element) =>
-          element
-            .getAnimations()
-            .filter((track) => track instanceof CSSAnimation)
-            .map((track) => track.playState),
-        );
-      return {
-        clockPaused: svg.animationsPaused(),
-        morphing: ["idle", "working"].filter((mode) =>
-          svg.querySelector(`.rakazo-mascot-avatar-body-${mode} animate`),
-        ),
-        idle: [...new Set(states("idle"))],
-        working: [...new Set(states("working"))],
-      };
-    });
-  // Idle avatars draw no frames: SVG motion repaints on the main thread.
-  expect(await motion()).toEqual({
-    clockPaused: false,
-    morphing: [],
-    idle: [],
-    working: ["paused"],
+    avatar.evaluate((svg: SVGSVGElement) =>
+      Object.fromEntries(
+        svg
+          .getAnimations({ subtree: true })
+          .filter((track) => track instanceof CSSAnimation)
+          .map((track) => [
+            (track as CSSAnimation).animationName,
+            { state: track.playState, start: Math.round(Number(track.startTime ?? -1)) },
+          ]),
+      ),
+    );
+  const playing = async () =>
+    Object.fromEntries(Object.entries(await motion()).map(([name, track]) => [name, track.state]));
+  // Idle is never static, but loops with nothing to show stay paused.
+  await expect(avatar).toHaveAttribute("data-activity", "idle");
+  expect(await playing()).toEqual({
+    "mascot-breathe": "running",
+    "mascot-look": "running",
+    "mascot-bob": "paused",
+    "mascot-talk": "paused",
+    "mascot-scan": "paused",
   });
-  const clock = await avatar.evaluate((svg: SVGSVGElement) => svg.getCurrentTime());
-  await page.waitForTimeout(400);
-  expect(await avatar.evaluate((svg: SVGSVGElement) => svg.getCurrentTime())).toBeGreaterThan(
-    clock,
-  );
-
-  // The working morph joins the shared avatar clock, so every copy of the bot morphs
-  // together, and fades in.
-  const handoff = await avatar.evaluate(
-    async (svg: SVGSVGElement, phase: number) => {
-      const body = (mode: string) =>
-        svg.querySelector<SVGPathElement>(`.rakazo-mascot-avatar-body-${mode}`)!;
-      const morph = () => body("working").querySelector("animate");
-      // The morph mounts in the same commit as the layout effect that syncs it, so once it
-      // exists it is on the shared clock.
-      const animate = await new Promise<SVGAnimateElement>((resolve) => {
-        const found = () => {
-          const element = morph();
-          if (!element) return;
-          observer.disconnect();
-          resolve(element);
-        };
-        const observer = new MutationObserver(found);
-        observer.observe(svg, { childList: true, subtree: true });
-        svg.parentElement!.querySelector("button")!.click();
-        found();
-      });
-      // Whole milliseconds: the duration comes back as float seconds.
-      const duration = Math.round(animate.getSimpleDuration() * 1000);
-      return {
-        duration,
-        offset: (svg.getCurrentTime() * 1000 - Date.now() - phase) % duration,
-        fading: body("working")
-          .getAnimations()
-          .some(
-            (track) => track instanceof CSSTransition && track.transitionProperty === "opacity",
-          ),
-      };
+  // Every copy of a bot breathes on the shared clock, offset by its own phase.
+  const offset = await avatar.evaluate(
+    (svg: SVGSVGElement, phase: number) => {
+      const breathe = svg.getAnimations().find((track) => track instanceof CSSAnimation)!;
+      return (Number(breathe.currentTime) - Date.now() - phase) % 4200;
     },
     avatarPhaseMs(avatarIdentitySeed("organic-fixture")),
   );
-  // How far the morph sits from this bot's point in its loop on the shared clock, either
-  // way round.
-  const drift = Math.abs(handoff.offset);
-  expect(Math.min(drift, handoff.duration - drift)).toBeLessThan(100);
-  expect(handoff.fading).toBe(true);
+  const drift = Math.abs(offset);
+  expect(Math.min(drift, 4200 - drift)).toBeLessThan(100);
+
+  const before = await motion();
+  await avatar.locator("xpath=..").getByRole("button").click();
+  await expect(avatar).toHaveAttribute("data-activity", "working");
   await expect(avatar).toHaveAttribute("data-working", "true");
-  expect(await motion()).toEqual({
-    clockPaused: false,
-    morphing: ["working"],
-    idle: [],
-    working: ["running"],
-  });
+  const working = await motion();
+  expect(working["mascot-bob"]?.state).toBe("running");
+  // A new state changes how far the loops reach; it never restarts the ones already running.
+  expect(working["mascot-breathe"]?.start).toBe(before["mascot-breathe"]?.start);
+  expect(working["mascot-look"]?.start).toBe(before["mascot-look"]?.start);
 
   const stopped = {
-    clockPaused: true,
-    morphing: ["working"],
-    idle: [],
-    working: ["paused"],
+    "mascot-breathe": "paused",
+    "mascot-look": "paused",
+    "mascot-bob": "paused",
+    "mascot-talk": "paused",
+    "mascot-scan": "paused",
   };
   await avatar.evaluate((svg) => {
     svg.closest<HTMLElement>(".avatar-example")!.style.marginTop = "2200px";
   });
   await expect(avatar).toHaveAttribute("data-paused", "true");
-  expect(await motion()).toEqual(stopped);
+  expect(await playing()).toEqual(stopped);
   await avatar.evaluate((svg) => {
     svg.closest<HTMLElement>(".avatar-example")!.style.marginTop = "0";
   });
@@ -205,8 +167,8 @@ test("organic avatars hold still while idle and stop working motion while offscr
     }, hidden);
   await setHidden(true);
   await expect(avatar).toHaveAttribute("data-paused", "true");
-  expect(await motion()).toEqual(stopped);
+  expect(await playing()).toEqual(stopped);
   await setHidden(false);
   await expect(avatar).toHaveAttribute("data-paused", "false");
-  expect((await motion()).clockPaused).toBe(false);
+  expect((await playing())["mascot-bob"]).toBe("running");
 });

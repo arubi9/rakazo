@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { LogoAvatarActivity } from "./logo-avatar-activity.js";
+import type { LogoAvatarPose } from "./logo-avatar-activity.js";
 import { logoAvatarFrame } from "./logo-avatar-motion.js";
 import { logoAvatarTraits } from "./logo-avatar-traits.js";
 
-const activities: LogoAvatarActivity[] = [
+const activities: LogoAvatarPose[] = [
   "idle",
   "working",
   "reading",
@@ -14,7 +14,7 @@ const activities: LogoAvatarActivity[] = [
   "error",
 ];
 const traits = logoAvatarTraits("sampler-proof");
-const at = (activity: LogoAvatarActivity, fraction: number) => {
+const at = (activity: LogoAvatarPose, fraction: number) => {
   const period = traits.periods[activity];
   const delay = -Math.round(period * traits.phase * 1000) / 1000;
   return logoAvatarFrame(activity, traits, 24000 + delay + period * fraction);

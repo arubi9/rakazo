@@ -88,6 +88,7 @@ export function ChatComposerArea({
       <Composer
         key={chatKey}
         draftKey={chatKey}
+        listenerBotId={inGroup ? undefined : active?.id}
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={
