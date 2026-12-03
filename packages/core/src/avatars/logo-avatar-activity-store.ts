@@ -1,4 +1,4 @@
-import type { Run } from "@rakazo/contracts";
+import type { CompletedRun, Run } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, isRunWaitingOnUser, isRunWorking } from "../runs/run-state.js";
 import type {
   LogoAvatarActivity,
@@ -11,14 +11,14 @@ import {
   reduceLogoAvatarSignals,
 } from "./logo-avatar-activity.js";
 
-type ActivityRun = Pick<Run, "id" | "botId" | "status" | "trigger" | "usedTools">;
+type ActivityRun = Pick<Run, "id" | "botId" | "status" | "trigger">;
 export interface LogoAvatarActivitySnapshot {
   threadId: string;
   cursor: number;
   botId?: string;
   run?: ActivityRun | null;
   activeRuns?: readonly ActivityRun[];
-  completedRuns?: readonly ActivityRun[];
+  completedRuns?: readonly CompletedRun[];
 }
 
 /** The status fallback deliberately never invents reading, typing or thinking. */
@@ -207,9 +207,9 @@ export function createLogoAvatarActivityStore() {
     if (snapshot.botId) thread.idleBots.add(snapshot.botId);
     const shown = [...(snapshot.run ? [snapshot.run] : []), ...(snapshot.activeRuns ?? [])];
     // Outcomes first, so a newer run going in the same snapshot still ends the success.
-    for (const run of [...(snapshot.completedRuns ?? []), ...shown])
-      if (!isActive(run.status))
-        settle(run.id, run.botId, run.status === "completed" && run.usedTools === true);
+    for (const run of snapshot.completedRuns ?? [])
+      settle(run.id, run.botId, run.usedTools === true);
+    for (const run of shown) if (!isActive(run.status)) settle(run.id, run.botId, false);
     for (const run of shown) {
       const background = isBackgroundRunTrigger(run.trigger);
       if (isActive(run.status) && !background) watch(run.id, run.botId, snapshot.threadId);
@@ -226,11 +226,11 @@ export function createLogoAvatarActivityStore() {
     }
     // A run it leaves out while showing another run of its bot here has ended or been overtaken.
     const going = new Set(shown.filter((run) => isActive(run.status)).map((run) => run.id));
-    const bots = new Set(
-      [...(snapshot.completedRuns ?? []), ...shown]
-        .filter((run) => !isBackgroundRunTrigger(run.trigger))
-        .map((run) => run.botId),
-    );
+    // Every completed run a snapshot reports is foreground.
+    const bots = new Set([
+      ...(snapshot.completedRuns ?? []).map((run) => run.botId),
+      ...shown.filter((run) => !isBackgroundRunTrigger(run.trigger)).map((run) => run.botId),
+    ]);
     for (const [runId, run] of watched)
       if (run.threadId === snapshot.threadId && !going.has(runId) && bots.has(run.botId))
         watched.delete(runId);

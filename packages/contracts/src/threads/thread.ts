@@ -50,6 +50,15 @@ export const ThreadMessagePageSchema = z.object({
 });
 export type ThreadMessagePage = z.infer<typeof ThreadMessagePageSchema>;
 
+/** A foreground run that completed moments ago, with only what a viewer of its thread may see. */
+export const CompletedRunSchema = z.object({
+  id: Id,
+  botId: Id,
+  /** Whether it called any tool; absent when unknown or when its tool calls are not shown here. */
+  usedTools: z.boolean().optional(),
+});
+export type CompletedRun = z.infer<typeof CompletedRunSchema>;
+
 export const ThreadSnapshotSchema = z.object({
   threadId: Id,
   cursor: z.number().int().min(-1),
@@ -62,7 +71,7 @@ export const ThreadSnapshotSchema = z.object({
   run: RunSchema.nullable(),
   activeRuns: z.array(RunSchema).optional(),
   /** Foreground runs here that completed moments ago, so a client that saw one going learns how it ended. */
-  completedRuns: z.array(RunSchema).optional(),
+  completedRuns: z.array(CompletedRunSchema).optional(),
   computer: ComputerStatusSchema.optional(),
 });
 export type ThreadSnapshot = z.infer<typeof ThreadSnapshotSchema>;
