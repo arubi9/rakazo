@@ -7,6 +7,7 @@ import {
   currentTurnDataPrompt,
   RAKAZO_PLATFORM_INSTRUCTION,
   userTurnInstructions,
+  WORKING_STYLE_INSTRUCTION,
 } from "../../runs/assembly/run-instructions.prompt.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { resolveRuntimeModel } from "./pi-runtime-models.js";
@@ -350,7 +351,7 @@ describe("Pi outgoing provider prefixes", () => {
         expect(request.messages[0]?.role).toBe("system");
         expect(
           String(request.messages[0]?.content).startsWith(
-            `${RAKAZO_PLATFORM_INSTRUCTION}\n\nStable guidance.\nStable constraints.`,
+            `${RAKAZO_PLATFORM_INSTRUCTION}\n\n${WORKING_STYLE_INSTRUCTION}\n\nStable guidance.\nStable constraints.`,
           ),
         ).toBe(true);
       }
