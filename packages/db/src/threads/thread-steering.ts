@@ -543,7 +543,7 @@ export async function handQueuedRunToWorkingRun(
         ...event,
         type: "run.completed",
         runId: queued.id,
-        payload: {},
+        payload: { usedTools: false },
       });
       return {
         spaceId: queued.spaceId,

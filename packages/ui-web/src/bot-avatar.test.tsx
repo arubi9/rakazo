@@ -1,4 +1,10 @@
-import { WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
+import type { LogoAvatarActivity } from "@rakazo/core";
+import {
+  avatarIdentitySeed,
+  organicAvatarPath,
+  WAITING_ON_USER_RUN_STATUSES,
+  WORKING_RUN_STATUSES,
+} from "@rakazo/core";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,15 +18,15 @@ import {
 } from "./bot-avatar.js";
 
 describe("BotAvatar", () => {
-  it("moves a working studio shape like an organic body, without a ring", () => {
+  it("moves a working studio shape like an organic body, without a ring or a bent body", () => {
     const html = renderToString(
       <BotAvatar color="#8B5CF6::shape_0" identity="maya" status="running" />,
     );
     expect(html).toContain("rakazo-shape-avatar");
+    expect(html).toContain('data-activity="working"');
     expect(html).toContain('data-working="true"');
-    expect(html).toContain("rakazo-mascot-avatar-body-working");
     expect(html).not.toContain("rakazo-bot-avatar-ring");
-    expect(html).not.toContain("<animate");
+    expect(html).not.toContain("--rakazo-mascot-d");
   });
 
   it("scales a shape's motion and glow to match an organic body on screen", () => {
@@ -108,7 +114,6 @@ describe("BotAvatar", () => {
         <BotAvatar color="data:image/png;base64,abc" identity="maya" size={32} status={status} />,
       );
       expect(html).toContain('data-working="false"');
-      expect(html).not.toContain("rakazo-bot-avatar-ring");
     }
   });
 
@@ -118,7 +123,6 @@ describe("BotAvatar", () => {
     );
     expect(html).toContain("rakazo-bot-avatar-picture");
     expect(html).toContain('data-working="false"');
-    expect(html).not.toContain("rakazo-bot-avatar-ring");
   });
 
   it("does not treat arbitrary http(s) color values as remote images", () => {
@@ -175,17 +179,17 @@ describe("BotAvatar", () => {
     expect(html).toContain("rakazo-organic-avatar");
   });
 
-  it("morphs the organic body only while working", () => {
-    const morphing = (status: string) =>
-      [
-        ...renderToString(<BotAvatar color="#8B5CF6" status={status} />).matchAll(
-          /rakazo-mascot-avatar-body-(idle|working)"[^>]*>(<animate)?/g,
-        ),
-      ]
-        .filter((match) => match[2])
-        .map((match) => match[1]);
-    expect(morphing("idle")).toEqual([]);
-    expect(morphing("running")).toEqual(["working"]);
+  it("bends the organic body toward the state's pose but keeps the resting outline as its d", () => {
+    const seed = avatarIdentitySeed("maya");
+    const html = (activity: LogoAvatarActivity) =>
+      renderToString(<BotAvatar color="#8B5CF6" identity="maya" activity={activity} />);
+    const outline = `d="${organicAvatarPath(seed)}"`;
+    expect(html("idle")).toContain(outline);
+    expect(html("thinking")).toContain(outline);
+    expect(html("thinking")).toContain(
+      `--rakazo-mascot-d:path(&quot;${organicAvatarPath(seed, 0, "round")}`,
+    );
+    expect(html("error")).toContain(organicAvatarPath(seed, 0, "drooped"));
   });
 
   it("draws every plain-colour bot with the organic body", () => {

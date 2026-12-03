@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import {
   newLogoAvatarActivitySource,
   openLogoAvatarActivityFeed,
+  setWebListening,
   syncWebLogoAvatarIdentity,
   webLogoAvatarActivity,
 } from "./logo-avatar-activity.js";
@@ -77,4 +78,31 @@ it("clears settled identity changes and rejects old managed feed callbacks", () 
   expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("reading");
   syncWebLogoAvatarIdentity(null);
   expect(webLogoAvatarActivity.getActivity("bot-a", "idle")).toBe("idle");
+});
+
+it("shows a quiet bot listening while its person types, and only that bot", () => {
+  let notified = 0;
+  const unsubscribe = webLogoAvatarActivity.subscribe(() => notified++);
+  setWebListening("bot-a", true);
+  expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("listening");
+  expect(webLogoAvatarActivity.getActivity("bot-b")).toBe("idle");
+  expect(notified).toBe(1);
+  // Stopping another bot leaves this one's turn alone.
+  setWebListening("bot-b", false);
+  expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("listening");
+  expect(notified).toBe(1);
+  setWebListening("bot-a", false);
+  expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("idle");
+  expect(notified).toBe(2);
+  unsubscribe();
+});
+
+it("never covers real work with listening", async () => {
+  await openLogoAvatarActivityFeed("chat", snapshot, 10, new AbortController().signal, async () =>
+    (async function* () {})(),
+  );
+  webLogoAvatarActivity.apply("chat", tool);
+  setWebListening("bot-a", true);
+  expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("reading");
+  setWebListening("bot-a", false);
 });

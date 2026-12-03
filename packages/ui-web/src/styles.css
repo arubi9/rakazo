@@ -192,18 +192,11 @@
   }
 }
 
-.rakazo-bot-avatar-ring {
-  animation: rakazo-avatar-spin 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  opacity: 0;
-  transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.rakazo-bot-avatar {
-  transition: box-shadow 180ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-ring {
-  opacity: 1;
+/* How strongly a working picture pulses; it eases to 0 when work ends, so the pulse settles. */
+@property --rakazo-avatar-pulse {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
 }
 
 @keyframes rakazo-avatar-breathe {
@@ -213,310 +206,170 @@
     filter: brightness(1);
   }
   50% {
-    transform: scale(1.07);
-    filter: brightness(1.12);
+    transform: scale(calc(1 + 0.07 * var(--rakazo-avatar-pulse)));
+    filter: brightness(calc(1 + 0.12 * var(--rakazo-avatar-pulse)));
   }
 }
 
-.rakazo-bot-avatar-picture {
-  box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
+@keyframes rakazo-avatar-rest {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.025);
+  }
+}
+
+@keyframes rakazo-avatar-attention {
+  0%,
+  100% {
+    box-shadow:
+      0 2px 5px rgb(0 0 0 / 0.5),
+      0 0 0 2px var(--warning);
+  }
+  50% {
+    box-shadow:
+      0 2px 5px rgb(0 0 0 / 0.5),
+      0 0 0 5px color-mix(in srgb, var(--warning) 0%, transparent);
+  }
+}
+
+@keyframes rakazo-avatar-success {
+  0% {
+    box-shadow:
+      0 2px 5px rgb(0 0 0 / 0.5),
+      0 0 0 2px var(--success),
+      0 0 12px var(--success);
+  }
+  100% {
+    box-shadow:
+      0 2px 5px rgb(0 0 0 / 0.5),
+      0 0 0 2px var(--success),
+      0 0 12px color-mix(in srgb, var(--success) 0%, transparent);
+  }
+}
+
+/*
+ * The uploaded picture stays exactly as uploaded; a ring says the state and, when motion
+ * is welcome, a slow breathe and the ring's own motion add to it.
+ */
+.rakazo-bot-avatar {
+  transition: box-shadow 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rakazo-bot-avatar-ring {
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-ring {
+  opacity: 1;
 }
 
 .rakazo-bot-avatar-ring-working {
   filter: drop-shadow(0 0 4px var(--status-working));
 }
 
+.rakazo-bot-avatar-picture {
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
+  transition:
+    box-shadow 220ms cubic-bezier(0.4, 0, 0.2, 1),
+    --rakazo-avatar-pulse 320ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rakazo-bot-avatar[data-activity="listening"] .rakazo-bot-avatar-picture {
+  box-shadow:
+    0 2px 5px rgb(0 0 0 / 0.5),
+    0 0 0 2px color-mix(in srgb, var(--foreground) 35%, transparent);
+}
+
+.rakazo-bot-avatar[data-activity="waiting"] .rakazo-bot-avatar-picture {
+  box-shadow:
+    0 2px 5px rgb(0 0 0 / 0.5),
+    0 0 0 2px var(--warning);
+}
+
+.rakazo-bot-avatar[data-activity="success"] .rakazo-bot-avatar-picture {
+  box-shadow:
+    0 2px 5px rgb(0 0 0 / 0.5),
+    0 0 0 2px var(--success);
+}
+
+.rakazo-bot-avatar[data-activity="error"] .rakazo-bot-avatar-picture {
+  box-shadow:
+    0 2px 5px rgb(0 0 0 / 0.5),
+    0 0 0 2px var(--destructive);
+}
+
 .rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-picture {
-  animation: rakazo-avatar-breathe 1.6s ease-in-out infinite;
+  --rakazo-avatar-pulse: 1;
   box-shadow:
     0 0 0 2px var(--status-working),
     0 0 10px color-mix(in srgb, var(--status-working) 60%, transparent);
 }
 
-.rakazo-mascot-avatar-body {
-  transform-origin: center;
-  transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
+/* A still, offscreen or hidden-tab picture takes each state's look at once. */
+.rakazo-bot-avatar:is([data-still="true"], [data-paused="true"]),
+.rakazo-bot-avatar:is([data-still="true"], [data-paused="true"])
+  :is(.rakazo-bot-avatar-ring, .rakazo-bot-avatar-picture) {
+  transition: none;
 }
 
-.rakazo-mascot-avatar-body-working {
-  opacity: 0;
-}
+/* Under 24px a picture holds still: motion there reads as jitter. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Offscreen and hidden-tab pictures keep their place in each loop and draw no frames. */
+  .rakazo-bot-avatar[data-paused="true"] {
+    --rakazo-avatar-play: paused;
+  }
 
-.rakazo-mascot-avatar[data-working="true"] .rakazo-mascot-avatar-body-idle {
-  opacity: 0;
-}
+  /* The breath sits on the frame in every state, so work never cuts it short. */
+  .rakazo-bot-avatar:not([data-still="true"]) {
+    animation: rakazo-avatar-rest 4.8s ease-in-out infinite;
+    animation-play-state: var(--rakazo-avatar-play, running);
+  }
 
-.rakazo-mascot-avatar[data-working="true"] .rakazo-mascot-avatar-body-working {
-  opacity: 1;
-}
+  .rakazo-bot-avatar:not([data-still="true"]) .rakazo-bot-avatar-ring {
+    animation: rakazo-avatar-spin 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    animation-play-state: var(--rakazo-avatar-play, running);
+  }
 
-.rakazo-mascot-avatar-eyes {
-  transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
-}
+  /* The ring stays mounted so it can fade; it stops spinning once work ends. */
+  .rakazo-bot-avatar:not([data-working="true"]) .rakazo-bot-avatar-ring {
+    animation-play-state: paused;
+  }
 
-.rakazo-mascot-avatar-eyes-working {
-  opacity: 0;
-}
+  /*
+   * The working pulse stays mounted: out of work it holds its place, paused, while its
+   * strength eases to 0, so it settles instead of snapping and then draws no frames.
+   */
+  .rakazo-bot-avatar:not([data-still="true"]) .rakazo-bot-avatar-picture {
+    animation: rakazo-avatar-breathe 1.6s ease-in-out infinite paused;
+  }
 
-.rakazo-mascot-avatar[data-working="true"] .rakazo-mascot-avatar-eyes-idle {
-  opacity: 0;
-}
+  .rakazo-bot-avatar:not([data-still="true"])[data-working="true"] .rakazo-bot-avatar-picture {
+    animation-play-state: var(--rakazo-avatar-play, running);
+  }
 
-.rakazo-mascot-avatar[data-working="true"] .rakazo-mascot-avatar-eyes-working {
-  opacity: 1;
-}
+  .rakazo-bot-avatar:not([data-still="true"])[data-activity="waiting"] .rakazo-bot-avatar-picture {
+    animation:
+      rakazo-avatar-breathe 1.6s ease-in-out infinite paused,
+      rakazo-avatar-attention 1.6s ease-in-out infinite;
+    animation-play-state: paused, var(--rakazo-avatar-play, running);
+  }
 
-.rakazo-mascot-avatar[data-eye-pattern="0"] .rakazo-mascot-avatar-eyes-working {
-  animation: rakazo-mascot-eyes-loop-0 6.6s ease-in-out infinite;
-}
-
-.rakazo-mascot-avatar[data-eye-pattern="1"] .rakazo-mascot-avatar-eyes-working {
-  animation: rakazo-mascot-eyes-loop-1 7.2s ease-in-out -1.4s infinite;
-}
-
-.rakazo-mascot-avatar[data-eye-pattern="2"] .rakazo-mascot-avatar-eyes-working {
-  animation: rakazo-mascot-eyes-loop-2 6.1s ease-in-out -3.2s infinite;
-}
-
-.rakazo-mascot-avatar[data-eye-pattern="3"] .rakazo-mascot-avatar-eyes-working {
-  animation: rakazo-mascot-eyes-loop-3 7.8s ease-in-out -2.1s infinite;
-}
-
-.rakazo-mascot-avatar[data-shape-family="0"] .rakazo-mascot-avatar-body-working {
-  animation: rakazo-mascot-float 1.8s ease-in-out infinite;
-}
-
-.rakazo-mascot-avatar[data-shape-family="1"] .rakazo-mascot-avatar-body-working {
-  animation: rakazo-mascot-stretch 1.35s ease-in-out infinite;
-}
-
-.rakazo-mascot-avatar[data-shape-family="2"] .rakazo-mascot-avatar-body-working,
-.rakazo-mascot-avatar[data-shape-family="8"] .rakazo-mascot-avatar-body-working {
-  animation: rakazo-mascot-sway 1.6s ease-in-out infinite;
-}
-
-.rakazo-mascot-avatar[data-shape-family="3"] .rakazo-mascot-avatar-body-working,
-.rakazo-mascot-avatar[data-shape-family="4"] .rakazo-mascot-avatar-body-working {
-  animation: rakazo-mascot-turn 2.4s ease-in-out infinite;
-}
-
-.rakazo-mascot-avatar[data-shape-family="5"] .rakazo-mascot-avatar-body-working,
-.rakazo-mascot-avatar[data-shape-family="9"] .rakazo-mascot-avatar-body-working {
-  animation: rakazo-mascot-squash 1.35s ease-in-out infinite;
-}
-
-.rakazo-mascot-avatar[data-shape-family="6"] .rakazo-mascot-avatar-body-working {
-  animation: rakazo-mascot-pulse 1.1s ease-in-out infinite;
-}
-
-.rakazo-mascot-avatar[data-shape-family="7"] .rakazo-mascot-avatar-body-working {
-  transform-origin: center 20%;
-  animation: rakazo-mascot-ring 1.35s ease-in-out infinite;
-}
-
-/* Idle, offscreen and hidden avatars hold still: SVG motion repaints on the main thread. */
-.rakazo-mascot-avatar[data-paused="true"] .rakazo-mascot-avatar-body,
-.rakazo-mascot-avatar[data-paused="true"] .rakazo-mascot-avatar-eyes,
-.rakazo-mascot-avatar[data-working="false"] .rakazo-mascot-avatar-body-working,
-.rakazo-mascot-avatar[data-working="false"] .rakazo-mascot-avatar-eyes-working {
-  animation-play-state: paused;
-}
-
-@keyframes rakazo-mascot-float {
-  0%,
-  100% {
-    transform: translateY(calc(2 * var(--rakazo-mascot-unit))) scaleX(1.02);
-  }
-  50% {
-    transform: translateY(calc(-3 * var(--rakazo-mascot-unit))) scaleX(0.98);
-  }
-}
-
-@keyframes rakazo-mascot-stretch {
-  0%,
-  100% {
-    transform: translateY(calc(2 * var(--rakazo-mascot-unit))) scale(1.04, 0.96);
-  }
-  50% {
-    transform: translateY(calc(-3 * var(--rakazo-mascot-unit))) scale(0.96, 1.05);
-  }
-}
-
-@keyframes rakazo-mascot-sway {
-  0%,
-  100% {
-    transform: rotate(-3deg) translateX(calc(-1 * var(--rakazo-mascot-unit)));
-  }
-  50% {
-    transform: rotate(3deg) translateX(var(--rakazo-mascot-unit));
-  }
-}
-
-@keyframes rakazo-mascot-turn {
-  0%,
-  100% {
-    transform: rotate(-4deg) scale(0.98);
-  }
-  50% {
-    transform: rotate(4deg) scale(1.04);
-  }
-}
-
-@keyframes rakazo-mascot-squash {
-  0%,
-  100% {
-    transform: scale(1.04, 0.96);
-  }
-  50% {
-    transform: scale(0.96, 1.04);
-  }
-}
-
-@keyframes rakazo-mascot-pulse {
-  0%,
-  100% {
-    transform: scale(0.96);
-  }
-  45% {
-    transform: scale(1.06);
-  }
-}
-
-@keyframes rakazo-mascot-ring {
-  0%,
-  100% {
-    transform: rotate(-4deg);
-  }
-  35% {
-    transform: rotate(5deg);
-  }
-  65% {
-    transform: rotate(-3deg);
-  }
-}
-
-@keyframes rakazo-mascot-eyes-loop-0 {
-  0%,
-  100% {
-    transform: translate(-9%, 1%) scaleY(0.94);
-  }
-  18% {
-    transform: translate(9%, -2%) scaleY(1.04);
-  }
-  34% {
-    transform: translate(0, -8%) scale(1.08);
-  }
-  48% {
-    transform: scale(1.12, 0.82);
-  }
-  51% {
-    transform: scale(1.05, 0.08);
-  }
-  54% {
-    transform: scale(1.12, 0.9);
-  }
-  72% {
-    transform: translate(-5%, 7%) scaleY(0.9);
-  }
-  86% {
-    transform: translate(7%, 3%);
-  }
-}
-
-@keyframes rakazo-mascot-eyes-loop-1 {
-  0%,
-  100% {
-    transform: translate(0, -8%) scale(1.06);
-  }
-  16% {
-    transform: translate(8%, 2%);
-  }
-  31% {
-    transform: translate(0, 8%) scaleY(0.9);
-  }
-  46% {
-    transform: translate(-8%, 2%);
-  }
-  61% {
-    transform: scale(0.88, 1.1);
-  }
-  76% {
-    transform: translateY(-7%) scaleY(1.08);
-  }
-  88% {
-    transform: translateY(6%) scale(1.08, 0.86);
-  }
-}
-
-@keyframes rakazo-mascot-eyes-loop-2 {
-  0%,
-  100% {
-    transform: scale(0.9, 1.08);
-  }
-  20% {
-    transform: scale(1.14, 0.84);
-  }
-  24% {
-    transform: scale(1.08, 0.08);
-  }
-  28% {
-    transform: scale(1.02);
-  }
-  45% {
-    transform: translate(-9%, -3%) scaleY(0.94);
-  }
-  62% {
-    transform: translate(9%, 2%) scaleY(1.05);
-  }
-  80% {
-    transform: translate(0, -8%) scale(1.06);
-  }
-}
-
-@keyframes rakazo-mascot-eyes-loop-3 {
-  0%,
-  100% {
-    transform: translateY(7%) scaleY(0.9);
-  }
-  14% {
-    transform: translateY(-9%) scaleY(1.08);
-  }
-  30% {
-    transform: translate(8%, -2%);
-  }
-  47% {
-    transform: translate(-8%, 3%) scaleY(0.94);
-  }
-  63% {
-    transform: scale(1.12, 0.82);
-  }
-  78% {
-    transform: translate(0, -7%) scale(0.9, 1.08);
-  }
-  91% {
-    transform: translate(0, 5%) scale(1.06, 0.9);
+  .rakazo-bot-avatar:not([data-still="true"])[data-activity="success"] .rakazo-bot-avatar-picture {
+    animation:
+      rakazo-avatar-breathe 1.6s ease-in-out infinite paused,
+      rakazo-avatar-success 900ms ease-out;
+    animation-play-state: paused, var(--rakazo-avatar-play, running);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .rakazo-bot-avatar,
   .rakazo-bot-avatar-ring,
-  .rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-picture {
-    animation: none;
-    transition: none;
-  }
-
-  .rakazo-bot-avatar {
-    transition: none;
-  }
-
-  .rakazo-mascot-avatar[data-shape-family] .rakazo-mascot-avatar-body {
-    animation: none;
-    d: var(--rakazo-mascot-path);
-    transition: none;
-  }
-
-  .rakazo-mascot-avatar[data-eye-pattern] .rakazo-mascot-avatar-eyes {
-    animation: none;
+  .rakazo-bot-avatar-picture {
     transition: none;
   }
 }

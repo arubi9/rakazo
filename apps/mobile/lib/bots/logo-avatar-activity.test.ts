@@ -58,7 +58,7 @@ it("cannot bring an older response or a previous session into the next feed", ()
     type: "thread.progress",
     payload: { streaming: true, delta: "Reply" },
   });
-  expect(mobileLogoAvatarActivity.getActivity("bot-a")).toBe("writing");
+  expect(mobileLogoAvatarActivity.getActivity("bot-a")).toBe("talking");
   syncMobileAvatarSession("https://example.invalid", 123);
   expect(mobileLogoAvatarActivity.getActivity("bot-a", "idle")).toBe("idle");
   expect(beginMobileAvatarFeed({ botId: "bot-a" }, 20).threadId).toBeUndefined();

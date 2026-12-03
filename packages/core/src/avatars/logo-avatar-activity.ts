@@ -1,5 +1,6 @@
 import { hasThinkingActivityMarker, parseBotAvatarValue } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, isRunWaitingOnUser, isRunWorking } from "../runs/run-state.js";
+import type { OrganicAvatarPose } from "./avatar-shape.js";
 
 /** Minimal public stream fields used by web and native activity projections. */
 export interface LogoAvatarEvent {
@@ -11,16 +12,62 @@ export interface LogoAvatarEvent {
   payload: Record<string, unknown>;
 }
 
-/** Activity derives only from explicit public run/tool/provider lifecycle events. */
+/**
+ * Activity derives only from explicit public run/tool/provider lifecycle events, except
+ * `listening`, which a client lays over a quiet bot while its person types to it.
+ */
 export type LogoAvatarActivity =
   | "idle"
+  | "listening"
+  | "thinking"
+  | "talking"
+  | "working"
   | "reading"
   | "writing"
-  | "thinking"
   | "computer"
-  | "working"
   | "waiting"
+  | "success"
   | "error";
+
+/** The poses the drawn Rakazo logo knows; the others borrow the nearest one. */
+export type LogoAvatarPose = Exclude<LogoAvatarActivity, "listening" | "talking" | "success">;
+
+export function logoAvatarPose(activity: LogoAvatarActivity): LogoAvatarPose {
+  if (activity === "listening" || activity === "success") return "idle";
+  if (activity === "talking") return "writing";
+  return activity;
+}
+
+/** Busy states: the bot is doing the work, not resting, waiting or reacting to its end. */
+export function isLogoAvatarBusy(activity: LogoAvatarActivity): boolean {
+  return BUSY.has(activity);
+}
+const BUSY = new Set<LogoAvatarActivity>([
+  "thinking",
+  "talking",
+  "working",
+  "reading",
+  "writing",
+  "computer",
+]);
+
+/** The body an organic avatar bends into for an activity; work moves it without bending it. */
+export function organicAvatarPoseFor(activity: LogoAvatarActivity): OrganicAvatarPose {
+  if (activity === "listening" || activity === "waiting") return "perked";
+  if (activity === "thinking") return "round";
+  if (activity === "talking") return "speaking";
+  if (activity === "success") return "lifted";
+  if (activity === "error") return "drooped";
+  return "rest";
+}
+
+/** A person typing to a bot is listened to only while the bot rests or shows an error. */
+export function listeningActivity(
+  activity: LogoAvatarActivity,
+  listening: boolean,
+): LogoAvatarActivity {
+  return listening && (activity === "idle" || activity === "error") ? "listening" : activity;
+}
 
 /** Logo activity displayed by the selected avatar. */
 export function botAvatarActivity(
@@ -91,7 +138,7 @@ export function logoAvatarActivity(signals: LogoAvatarSignals): LogoAvatarActivi
   if (tool && READING_TOOLS.has(tool)) return "reading";
   if (tool && WRITING_TOOLS.has(tool)) return "writing";
   if (tool) return "working";
-  if (signals.composing) return "writing";
+  if (signals.composing) return "talking";
   if (signals.thinking) return "thinking";
   return "working";
 }

@@ -1,16 +1,18 @@
-import type { ThreadSnapshot } from "@rakazo/contracts";
+import type { CompletedRun, ThreadSnapshot } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
+  isBackgroundRunTrigger,
   projectMessages,
   runFailureError,
+  threadRunKind,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { botRunStatuses, spaceIsShared } from "@rakazo/db";
+import { botRunStatuses, JsonObject, readJsonColumn, spaceIsShared } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_MESSAGE_PAGE_SIZE } from "../routes/shared.js";
-import { loadMessagePage } from "./thread-message-pages.js";
+import { loadMessagePage, visibleRunCompletion } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
 
@@ -126,6 +128,7 @@ export async function threadSnapshot(
           last,
           run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
           activeRuns,
+          completedRuns: await recentCompletedRuns(tx, target.threadId),
           liveEvents,
           shared,
           computer,
@@ -142,6 +145,7 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
+      completedRuns: core.completedRuns,
       computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
     };
   }
@@ -230,6 +234,7 @@ export async function threadSnapshot(
             : null,
         liveEvents,
         memberStatuses,
+        completedRuns: await recentCompletedRuns(tx, target.threadId),
       };
     },
     { timeout: 15_000, maxWait: 5_000 },
@@ -250,7 +255,57 @@ export async function threadSnapshot(
     // still active or start late. A newer completed/cancelled terminal clears it.
     run: core.failedRun ?? (primaryActiveRun ? mapRun(primaryActiveRun) : null),
     activeRuns: core.activeRuns.map(mapRun),
+    completedRuns: core.completedRuns,
   };
+}
+
+/** How long after a run completes a snapshot still reports it, so a reconnect learns the outcome. */
+const RECENT_COMPLETION_MS = 60_000;
+
+/**
+ * Among the thread's newest runs, the foreground ones that completed moments ago and whose
+ * completion the thread still holds, so a cleared conversation reports none of them.
+ */
+async function recentCompletedRuns(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+): Promise<CompletedRun[]> {
+  const since = Date.now() - RECENT_COMPLETION_MS;
+  const newest = await tx.run.findMany({
+    where: { threadId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 10,
+    select: { id: true, botId: true, status: true, trigger: true, completedAt: true },
+  });
+  const completed = newest.filter(
+    (run) =>
+      run.status === "completed" &&
+      !isBackgroundRunTrigger(run.trigger) &&
+      (run.completedAt?.getTime() ?? 0) >= since,
+  );
+  if (!completed.length) return [];
+  const events = await tx.event.findMany({
+    where: { threadId, type: "run.completed", runId: { in: completed.map((run) => run.id) } },
+    select: { id: true, runId: true, payload: true },
+  });
+  const completions = new Map(events.map((event) => [event.runId, event]));
+  return completed.flatMap((run) => {
+    const event = completions.get(run.id);
+    if (!event) return [];
+    const payload = readJsonColumn(
+      JsonObject,
+      event.payload,
+      { table: "events", column: "payload", id: event.id },
+      { fallback: {} },
+    );
+    return [
+      {
+        id: run.id,
+        botId: run.botId,
+        ...visibleRunCompletion(threadRunKind(run.trigger), payload),
+      },
+    ];
+  });
 }
 
 /** Keep waiting asks and takeovers in the group headline ahead of newer busy runs. */

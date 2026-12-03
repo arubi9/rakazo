@@ -40,12 +40,7 @@ import {
   routineTestTarget,
 } from "../routines/routines.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
-import {
-  createThreadRunClassifier,
-  loadMessagePage,
-  shouldForwardBackgroundThreadEvent,
-  shouldForwardPeerThreadEvent,
-} from "../threads/thread-message-pages.js";
+import { createThreadEventView, loadMessagePage } from "../threads/thread-message-pages.js";
 import { reactToThreadMessage } from "../threads/thread-reactions.js";
 import {
   markThreadRead,
@@ -140,22 +135,13 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const classifyRun = createThreadRunClassifier(deps.prisma);
+        const view = createThreadEventView(deps.prisma);
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
           context,
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
-          async (event) => {
-            switch (await classifyRun(event.runId)) {
-              case "peer":
-                return shouldForwardPeerThreadEvent(event);
-              case "background":
-                return shouldForwardBackgroundThreadEvent(event);
-              case "ordinary":
-                return true;
-            }
-          },
+          async (event) => (await view(event)) !== null,
         );
         for await (const event of events) {
           if (event === HEARTBEAT) {
@@ -172,7 +158,8 @@ export function threadsRoutes(ctx: RouterContext) {
             };
             continue;
           }
-          yield event;
+          const shown = await view(event);
+          if (shown) yield shown;
         }
       }),
       send: authed.threads.send.handler(({ context, input }) =>

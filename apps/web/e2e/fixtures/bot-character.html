@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bot character</title>
+    <style>
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+        font: 13px ui-sans-serif, system-ui, sans-serif;
+      }
+      .character {
+        display: grid;
+        gap: 32px;
+        padding: 32px;
+      }
+      .states,
+      .kinds {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 20px;
+      }
+      figure {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        margin: 0;
+        padding: 16px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+      .switcher {
+        display: flex;
+        align-items: center;
+        gap: 32px;
+      }
+      .fleet {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/e2e/fixtures/bot-character.tsx"></script>
+  </body>
+</html>

@@ -1,10 +1,11 @@
 import { parseBotAvatarValue } from "@rakazo/contracts";
-import type { LogoAvatarActivity } from "@rakazo/core";
+import type { LogoAvatarActivity, LogoAvatarPose } from "@rakazo/core";
 import {
   LOGO_AVATAR_BODY_Y,
   LOGO_AVATAR_EYES,
   LOGO_AVATAR_VIEWBOX,
   logoAvatarEyeInk,
+  logoAvatarPose,
   logoAvatarTraits,
 } from "@rakazo/core";
 import { botEyeColor, tokens } from "@rakazo/ui-tokens";
@@ -51,9 +52,10 @@ export const LogoAvatar = memo(function LogoAvatar({
   );
   const canMove = motion && size >= 24;
   const { ref, visible, reducedMotion } = useAvatarMotionVisibility(canMove);
+  const pose = logoAvatarPose(activity);
   const { layers, finish } = useLogoAvatarLayers(
     ref,
-    activity,
+    pose,
     canMove && visible && !reducedMotion,
     canMove,
   );
@@ -65,8 +67,9 @@ export const LogoAvatar = memo(function LogoAvatar({
       width={size}
       height={size}
       className={cn("rakazo-logo-avatar shrink-0", className)}
-      data-activity={activity}
-      data-working={activity !== "idle" && activity !== "error"}
+      data-activity={pose}
+      data-reaction={activity === "listening" || activity === "success" ? activity : undefined}
+      data-working={pose !== "idle" && pose !== "error"}
       data-vector-body="true"
       data-motion={canMove}
       data-small={size < 24}
@@ -126,7 +129,7 @@ export const LogoAvatar = memo(function LogoAvatar({
                   originalOrange={traits.originalOrange}
                 />
                 <g className="logo-avatar-gaze">
-                  <g className="logo-avatar-scan">
+                  <g className="logo-avatar-scan" style={{ transformOrigin: `50px ${eyes.cy}px` }}>
                     {[eyes.leftCx, eyes.rightCx].map((x, index) => (
                       <g
                         className={`logo-avatar-eye-lid logo-avatar-eye-${index}`}
@@ -168,7 +171,7 @@ export const LogoAvatar = memo(function LogoAvatar({
 });
 
 /** Small illustrative task cues; these do not claim live pointer/key telemetry. */
-function LogoAvatarTask({ activity, id }: { activity: LogoAvatarActivity; id: string }) {
+function LogoAvatarTask({ activity, id }: { activity: LogoAvatarPose; id: string }) {
   if (activity === "reading")
     return (
       <g className="logo-avatar-task logo-avatar-book">

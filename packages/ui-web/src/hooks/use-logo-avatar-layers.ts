@@ -1,11 +1,11 @@
-import type { LogoAvatarActivity } from "@rakazo/core";
+import type { LogoAvatarPose } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { syncAvatarAnimations } from "../lib/sync-avatar-animations.js";
 
 interface Layer {
   key: number;
-  activity: LogoAvatarActivity;
+  activity: LogoAvatarPose;
   entering: boolean;
   outgoing: boolean;
   opacity: number;
@@ -19,7 +19,7 @@ interface Layer {
  */
 export function useLogoAvatarLayers(
   ref: RefObject<SVGSVGElement | null>,
-  activity: LogoAvatarActivity,
+  activity: LogoAvatarPose,
   running: boolean,
   animated: boolean,
 ) {

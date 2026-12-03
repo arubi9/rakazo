@@ -94,12 +94,13 @@ export function ArchivedChats({
         row(
           `bot:${bot.id}`,
           bot.name,
+          // An archived bot rests, even while a run it started for itself winds down.
           <BotAvatar
             avatarSet={bot.avatarSet}
             color={bot.color}
             identity={bot.id}
             size={28}
-            status={bot.status}
+            activity="idle"
           />,
           () => rpc.bots.restore({ botId: bot.id }),
           () => setDeleteTarget(bot),

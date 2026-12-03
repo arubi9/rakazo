@@ -6,14 +6,17 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
   asSystem,
+  clearThread,
   createDb,
   createGroupRepos,
   createRepos,
+  finalizeRun,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createThreadEventView } from "./thread-message-pages.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { resolveThreadTarget } from "./thread-target.js";
@@ -42,6 +45,7 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
   let userId: string;
   let spaceId: string;
   let botId: string;
+  let otherBotId: string;
   let computerId: string;
   let groupId: string;
   const address = `thread-snapshot-consistency-${randomUUID()}`;
@@ -77,6 +81,7 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
       botIds.push(bot.id);
     }
     botId = botIds[0]!;
+    otherBotId = botIds[1]!;
     const computer = await system.computer.create({
       data: {
         spaceId,
@@ -224,6 +229,104 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
       "idle",
     );
     expect(finished.snapshot.activeRuns).toEqual([]);
+  }, 20_000);
+
+  /** Runs one of `bot`'s turns in its own chat to completion, calling a tool first if asked. */
+  async function finishRun(bot: string, trigger: string, usedTools: boolean) {
+    const target = await runAsTenant(actor, () =>
+      resolveThreadTarget(prisma, actor, { botId: bot }),
+    );
+    const scope = { spaceId, userId, botId: bot, threadId: target.threadId };
+    const task = await system.task.create({
+      data: { ...scope, prompt: "Read the sample notes", status: "running" },
+    });
+    const run = await system.run.create({
+      data: {
+        ...scope,
+        taskId: task.id,
+        status: "running",
+        trigger,
+        startedAt: new Date(),
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+      },
+    });
+    const attempt = await system.attempt.create({
+      data: { runId: run.id, fence: 1, status: "running" },
+    });
+    if (usedTools)
+      await system.$transaction((tx) =>
+        appendEventInTransaction(tx, {
+          ...scope,
+          runId: run.id,
+          type: "agent.tool.called",
+          payload: { name: "read_file", executionId: randomUUID() },
+        }),
+      );
+    await runAsTenant(actor, () =>
+      finalizeRun(prisma, {
+        ...scope,
+        runId: run.id,
+        taskId: task.id,
+        attemptId: attempt.id,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        outcome: "completed",
+        blocks: [{ kind: "text", text: "Done." }],
+      }),
+    );
+    const stored = await system.event.findFirstOrThrow({
+      where: { runId: run.id, type: "run.completed" },
+    });
+    // The completion as the thread's live stream hands it to a viewer.
+    const completion = await runAsTenant(actor, () =>
+      createThreadEventView(prisma)({
+        type: stored.type,
+        runId: run.id,
+        payload: stored.payload as Record<string, unknown>,
+      }),
+    );
+    const snapshot = await runAsTenant(actor, () =>
+      threadSnapshot({ prisma }, target, actor.userId),
+    );
+    return { run, target, stored, completion, snapshot };
+  }
+
+  it.each([true, false])(
+    "says whether a finished run used tools (%s), on its completion and in the snapshot",
+    async (usedTools) => {
+      const { run, completion, snapshot } = await finishRun(botId, "user", usedTools);
+      expect(completion?.payload).toEqual({ usedTools });
+      // Only what the avatar reads: no person, task or times.
+      expect(snapshot.completedRuns).toContainEqual({ id: run.id, botId, usedTools });
+    },
+    20_000,
+  );
+
+  it("keeps whether a ticket or peer run used tools from a chat that does not show its tool calls", async () => {
+    const ticket = await finishRun(otherBotId, "tickets", true);
+    // The stored row too: an older release forwards it without the read-side gate.
+    expect(ticket.stored.payload).toEqual({});
+    expect(ticket.completion?.payload).toEqual({});
+    expect(ticket.snapshot.completedRuns?.some((run) => run.id === ticket.run.id)).toBe(false);
+    const peer = await finishRun(otherBotId, "bot_message", true);
+    expect(peer.stored.payload).toEqual({});
+    expect(peer.completion?.payload).toEqual({});
+    expect(peer.snapshot.completedRuns).toContainEqual({ id: peer.run.id, botId: otherBotId });
+  }, 20_000);
+
+  it("reports no run from before Clear conversation", async () => {
+    const { run, target, snapshot: before } = await finishRun(otherBotId, "user", true);
+    expect(before.completedRuns).toContainEqual(
+      expect.objectContaining({ id: run.id, usedTools: true }),
+    );
+    await runAsTenant(actor, () =>
+      clearThread(prisma, { spaceId, threadId: target.threadId, botId: otherBotId }),
+    );
+    const snapshot = await runAsTenant(actor, () =>
+      threadSnapshot({ prisma }, target, actor.userId),
+    );
+    expect(snapshot.completedRuns).toEqual([]);
   }, 20_000);
 
   it("shows a takeover request made after the bot was resolved", async () => {

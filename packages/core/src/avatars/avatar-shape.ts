@@ -79,7 +79,42 @@ export function organicAvatarSampleIdentity(family: number): string {
   }
 }
 
-export function organicAvatarPath(seed: number, phaseOffset = 0): string {
+/**
+ * Body shapes a character takes for a moment. Each one moves the same points as the
+ * resting body, so a renderer can blend between any two of them.
+ */
+export type OrganicAvatarPose = "rest" | "perked" | "round" | "speaking" | "lifted" | "drooped";
+
+/** A point of a body centred on 0,0 with up negative, bent into the pose. */
+function posePoint(pose: OrganicAvatarPose, x: number, y: number, radius: number) {
+  const up = Math.max(0, -y) / 50;
+  const down = Math.max(0, y) / 50;
+  switch (pose) {
+    case "perked":
+      return { x: x * (0.97 - up * 0.03), y: y * (1 + up * 0.12) };
+    case "round": {
+      const length = Math.hypot(x, y) || 1;
+      return {
+        x: x * 0.65 + (x / length) * radius * 0.35,
+        y: y * 0.65 + (y / length) * radius * 0.35,
+      };
+    }
+    case "speaking":
+      return { x: x * (1.05 - Math.abs(y) / 900), y: y * (0.97 + down * 0.04) };
+    case "lifted":
+      return { x: x * (1 - down * 0.07), y: y * (1.06 + up * 0.06) - 2 };
+    case "drooped":
+      return { x: x * (1.04 + down * 0.05), y: y * 0.88 + up * 4 + 2 };
+    default:
+      return { x, y };
+  }
+}
+
+export function organicAvatarPath(
+  seed: number,
+  phaseOffset = 0,
+  pose: OrganicAvatarPose = "rest",
+): string {
   const phase = ((seed % 360) * Math.PI) / 180 + phaseOffset;
   const family = seed % ORGANIC_AVATAR_FAMILY_COUNT;
   if (!organicAvatarTemplates) {
@@ -223,13 +258,16 @@ export function organicAvatarPath(seed: number, phaseOffset = 0): string {
     ] as const;
   }
   const templates = organicAvatarTemplates;
+  const template = templates[family] ?? templates[5]!;
+  const radius =
+    template.reduce((sum, [x, y]) => sum + Math.hypot(x, y), 0) / Math.max(1, template.length);
   const xScale = 1 + Math.sin(phase) * 0.035;
   const yScale = 1 + Math.cos(phase) * 0.025;
   const shear = Math.sin(phase * 1.7) * 0.025;
-  let points = (templates[family] ?? templates[5]!).map(([x, y]) => ({
-    x: x * xScale + y * shear,
-    y: y * yScale,
-  }));
+  let points = template.map(([x, y]) => {
+    const bent = posePoint(pose, x, y, radius);
+    return { x: bent.x * xScale + bent.y * shear, y: bent.y * yScale };
+  });
   const smoothingPasses = family >= 3 && family <= 5 ? 1 : 2;
   for (let pass = 0; pass < smoothingPasses; pass++) {
     points = points.flatMap((point, index) => {

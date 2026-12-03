@@ -123,7 +123,11 @@ describe("finalizeRun", () => {
         attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
         task: { updateMany: vi.fn(async () => ({ count: 1 })) },
         thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
-        event: { create: createEvent, deleteMany: vi.fn(async () => ({ count: 0 })) },
+        event: {
+          create: createEvent,
+          deleteMany: vi.fn(async () => ({ count: 0 })),
+          findFirst: vi.fn(async () => null),
+        },
         secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
         steeringMessage: {
           deleteMany: vi.fn(async () => ({ count: 0 })),
@@ -780,7 +784,11 @@ describe("thread lock transaction budget", () => {
       attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
       task: { updateMany: vi.fn(async () => ({ count: 1 })) },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
-      event: { create: createEvent, deleteMany: vi.fn(async () => ({ count: 0 })) },
+      event: {
+        create: createEvent,
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+        findFirst: vi.fn(async () => null),
+      },
       secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       steeringMessage: {
         deleteMany: vi.fn(async () => ({ count: 0 })),

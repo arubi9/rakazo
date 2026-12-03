@@ -1,11 +1,13 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import type { ThreadRunKind } from "@rakazo/core";
 import {
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
+  threadRunKind,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -162,8 +164,6 @@ async function withoutPeerRunMessages<
   });
 }
 
-type ThreadRunKind = "peer" | "background" | "ordinary";
-
 export function createThreadRunClassifier(prisma: MessageDb) {
   const cache = new Map<string, Promise<ThreadRunKind>>();
   return async (runId: string | undefined): Promise<ThreadRunKind> => {
@@ -172,13 +172,50 @@ export function createThreadRunClassifier(prisma: MessageDb) {
     if (!kind) {
       kind = prisma.run
         .findUnique({ where: { id: runId }, select: { trigger: true } })
-        .then((run) => {
-          if (run?.trigger === "bot_message") return "peer";
-          return isBackgroundRunTrigger(run?.trigger) ? "background" : "ordinary";
-        });
+        .then((run) => threadRunKind(run?.trigger));
       cache.set(runId, kind);
     }
     return kind;
+  };
+}
+
+type ThreadStreamEvent = { type: string; runId?: string; payload: Record<string, unknown> };
+
+/** Whether a viewer of the thread receives this event, by the kind of run that wrote it. */
+function forwardsThreadEvent(kind: ThreadRunKind, event: ThreadStreamEvent): boolean {
+  switch (kind) {
+    case "peer":
+      return shouldForwardPeerThreadEvent(event);
+    case "background":
+      return shouldForwardBackgroundThreadEvent(event);
+    case "ordinary":
+      return true;
+  }
+}
+
+/**
+ * What a viewer of the thread may learn when a run completes, live or from a snapshot: whether
+ * it used tools only where the stream shows that run's tool calls too. No flag means unknown.
+ */
+export function visibleRunCompletion(
+  kind: ThreadRunKind,
+  payload: Record<string, unknown>,
+): { usedTools?: boolean } {
+  const showsTools = forwardsThreadEvent(kind, { type: "agent.tool.called", payload: {} });
+  return showsTools && typeof payload.usedTools === "boolean"
+    ? { usedTools: payload.usedTools }
+    : {};
+}
+
+/** A thread's events as its viewers receive them; null for one that stays off the stream. */
+export function createThreadEventView(prisma: MessageDb) {
+  const classifyRun = createThreadRunClassifier(prisma);
+  return async <E extends ThreadStreamEvent>(event: E): Promise<E | null> => {
+    const kind = await classifyRun(event.runId);
+    if (!forwardsThreadEvent(kind, event)) return null;
+    return event.type === "run.completed"
+      ? { ...event, payload: visibleRunCompletion(kind, event.payload) }
+      : event;
   };
 }
 

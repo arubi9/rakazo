@@ -30,6 +30,18 @@ describe("organic avatar geometry", () => {
     expect(families.every((path) => (path.match(/C/g) ?? []).length >= 12)).toBe(true);
   });
 
+  it("bends every family into each pose without changing its commands, so poses can blend", () => {
+    const commands = (path: string) => path.replace(/-?[\d.]+/g, "n");
+    const poses = ["rest", "perked", "round", "speaking", "lifted", "drooped"] as const;
+    for (let seed = 0; seed < ORGANIC_AVATAR_FAMILY_COUNT; seed++) {
+      const rest = organicAvatarPath(seed);
+      expect(organicAvatarPath(seed, 0, "rest")).toBe(rest);
+      const bent = poses.map((pose) => organicAvatarPath(seed, 0, pose));
+      expect(new Set(bent)).toHaveLength(poses.length);
+      for (const path of bent) expect(commands(path)).toBe(commands(rest));
+    }
+  });
+
   it("names the family an identity is drawn with", () => {
     // Without its per-identity phase, a body is its family's template.
     const unphased = (seed: number) => organicAvatarPath(seed, -((seed % 360) * Math.PI) / 180);

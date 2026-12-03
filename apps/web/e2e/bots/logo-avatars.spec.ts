@@ -55,7 +55,7 @@ test("resolves real public event shapes without pretending unknown work is think
     ["Thinking ends", "working"],
     ["Read file", "reading"],
     ["Finish reading", "working"],
-    ["Stream reply", "writing"],
+    ["Stream reply", "talking"],
     ["Use computer", "computer"],
     ["Ask for input", "waiting"],
     ["Resume run", "working"],

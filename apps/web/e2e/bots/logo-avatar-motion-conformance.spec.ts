@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
-import type { LogoAvatarActivity } from "../../../../packages/core/src/avatars/logo-avatar-activity";
+import type { LogoAvatarPose } from "../../../../packages/core/src/avatars/logo-avatar-activity";
 import type { LogoAvatarFrame } from "../../../../packages/core/src/avatars/logo-avatar-motion";
 import { logoAvatarFrame } from "../../../../packages/core/src/avatars/logo-avatar-motion";
 import { logoAvatarTraits } from "../../../../packages/core/src/avatars/logo-avatar-traits";
 
 const identities = ["inbox-01", "scout-02", "studio-03", "atlas-04", "ledger-05", "muse-06"];
-// Web idle avatars hold still (SVG motion repaints on the main thread), so idle is not sampled.
+// Web idle breathes with its own light, mostly held loop instead of the native idle track, so idle is not sampled.
 const activities = ["reading", "writing", "thinking", "computer"] as const;
 test.use({ viewport: { width: 1260, height: 1120 } });
 
@@ -116,12 +116,7 @@ for (const activity of activities)
             { activity, times },
           );
           for (const row of actual) {
-            const expected = logoAvatarFrame(
-              activity as LogoAvatarActivity,
-              traits,
-              row.time,
-              reduced,
-            );
+            const expected = logoAvatarFrame(activity as LogoAvatarPose, traits, row.time, reduced);
             for (const [key, value] of Object.entries(row.frame)) {
               const error = Math.abs(value - expected[key as keyof LogoAvatarFrame]);
               checks++;

@@ -11,6 +11,7 @@ import {
   logoAvatarEyeInk,
   logoAvatarFrame,
   logoAvatarPaint,
+  logoAvatarPose,
   logoAvatarTraits,
 } from "@rakazo/core";
 import type { ReactNode } from "react";
@@ -50,7 +51,7 @@ export function LogoAvatar({
   color,
   identity,
   size,
-  activity,
+  activity: shown,
   motion,
   pokeable = false,
 }: {
@@ -62,6 +63,8 @@ export function LogoAvatar({
   pokeable?: boolean;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  // Native draws the logo's original poses; the newer character states borrow the nearest.
+  const activity = logoAvatarPose(shown);
   const tokens = useMobileTokens();
   const traits = useMemo(
     () => logoAvatarTraits(identity || color || "default", color),
