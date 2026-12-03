@@ -17,6 +17,7 @@ import {
   QUEUE_HOLDING_RUN_STATUSES,
   sanitizeJsonValue,
   splitToolHistory,
+  threadRunKind,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { RosterChange } from "../bots/roster-changes.js";
@@ -933,7 +934,7 @@ async function finalizeRunOnce(
       runId: input.runId,
       payload:
         input.outcome === "completed"
-          ? { usedTools: await runUsedTools(tx, input.runId) }
+          ? await completedRunPayload(tx, input.runId)
           : { error: input.error, ...(retryable ? { retryable: true } : {}) },
     });
     await tx.event.deleteMany({
@@ -961,12 +962,19 @@ async function finalizeRunOnce(
   }, FINALIZE_TRANSACTION_OPTIONS);
 }
 
-/** Whether a run called any tool, in any attempt: each call leaves a kept `agent.tool.called` event. */
-export async function runUsedTools(tx: Prisma.TransactionClient, runId: string): Promise<boolean> {
-  return !!(await tx.event.findFirst({
+/**
+ * Stored only for runs whose tool calls the thread shows, so no reader of the row, including
+ * an older release, can learn that a peer or background run used tools.
+ */
+async function completedRunPayload(tx: Prisma.TransactionClient, runId: string) {
+  const run = await tx.run.findUnique({ where: { id: runId }, select: { trigger: true } });
+  if (threadRunKind(run?.trigger) !== "ordinary") return {};
+  // Any attempt's tool call leaves a kept `agent.tool.called` event.
+  const call = await tx.event.findFirst({
     where: { runId, type: "agent.tool.called" },
     select: { id: true },
-  }));
+  });
+  return { usedTools: !!call };
 }
 
 export async function appendEventInTransaction(

@@ -289,7 +289,7 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     const snapshot = await runAsTenant(actor, () =>
       threadSnapshot({ prisma }, target, actor.userId),
     );
-    return { run, target, completion, snapshot };
+    return { run, target, stored, completion, snapshot };
   }
 
   it.each([true, false])(
@@ -305,9 +305,12 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
 
   it("keeps whether a ticket or peer run used tools from a chat that does not show its tool calls", async () => {
     const ticket = await finishRun(otherBotId, "tickets", true);
+    // The stored row too: an older release forwards it without the read-side gate.
+    expect(ticket.stored.payload).toEqual({});
     expect(ticket.completion?.payload).toEqual({});
     expect(ticket.snapshot.completedRuns?.some((run) => run.id === ticket.run.id)).toBe(false);
     const peer = await finishRun(otherBotId, "bot_message", true);
+    expect(peer.stored.payload).toEqual({});
     expect(peer.completion?.payload).toEqual({});
     expect(peer.snapshot.completedRuns).toContainEqual({ id: peer.run.id, botId: otherBotId });
   }, 20_000);

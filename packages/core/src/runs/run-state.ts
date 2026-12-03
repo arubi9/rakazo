@@ -56,6 +56,14 @@ export function isBackgroundRunTrigger(trigger: string | null | undefined): bool
   return BACKGROUND_RUN_TRIGGER_SET.has(trigger ?? "");
 }
 
+export type ThreadRunKind = "peer" | "background" | "ordinary";
+
+/** How a thread shows a run: only an ordinary run's tool calls reach the thread's viewers. */
+export function threadRunKind(trigger: string | null | undefined): ThreadRunKind {
+  if (trigger === "bot_message") return "peer";
+  return isBackgroundRunTrigger(trigger) ? "background" : "ordinary";
+}
+
 /** Turns started by a person talking to the bot right now, who is waiting for its answer. */
 export const PERSON_RUN_TRIGGERS = [
   "user",

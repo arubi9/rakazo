@@ -1,11 +1,13 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import type { ThreadRunKind } from "@rakazo/core";
 import {
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
+  threadRunKind,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -160,13 +162,6 @@ async function withoutPeerRunMessages<
         block.kind === "page",
     );
   });
-}
-
-type ThreadRunKind = "peer" | "background" | "ordinary";
-
-export function threadRunKind(trigger: string | null | undefined): ThreadRunKind {
-  if (trigger === "bot_message") return "peer";
-  return isBackgroundRunTrigger(trigger) ? "background" : "ordinary";
 }
 
 export function createThreadRunClassifier(prisma: MessageDb) {

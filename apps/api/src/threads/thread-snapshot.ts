@@ -6,12 +6,13 @@ import {
   isBackgroundRunTrigger,
   projectMessages,
   runFailureError,
+  threadRunKind,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { botRunStatuses, JsonObject, readJsonColumn, spaceIsShared } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_MESSAGE_PAGE_SIZE } from "../routes/shared.js";
-import { loadMessagePage, threadRunKind, visibleRunCompletion } from "./thread-message-pages.js";
+import { loadMessagePage, visibleRunCompletion } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
 
