@@ -50,6 +50,8 @@ type Thread = {
   idleBots: Set<string>;
 };
 const isActive = (status: string) => isRunWorking(status) || isRunWaitingOnUser(status);
+/** Snapshots report a completion for 60s, so a run left in a closed chat longer cannot celebrate. */
+const DETACHED_WATCH_MS = 90_000;
 
 /**
  * Per-app live activity projection. Sources own thread lifetimes, while one cursor
@@ -66,10 +68,8 @@ export function createLogoAvatarActivityStore() {
   let activities = new Map<string, LogoAvatarActivity>();
   let backgroundOnly = new Set<string>();
   let stamp = 0;
-  // ponytail: a run seen going whose end this client never learns stays here until clear();
-  // a few bytes each, for runs left mid-way in chats not reopened this session.
-  /** Foreground runs seen going, by run id, with their thread. */
-  const watched = new Map<string, string>();
+  /** Foreground runs seen going, by run id, with their place and when no chat showed it. */
+  const watched = new Map<string, { botId: string; threadId: string; detachedAt?: number }>();
   const successes = new Map<
     string,
     { runId: string; threadId: string; timer: ReturnType<typeof setTimeout> }
@@ -81,12 +81,15 @@ export function createLogoAvatarActivityStore() {
     successes.delete(botId);
   };
   const watch = (runId: string, botId: string, threadId: string) => {
-    watched.set(runId, threadId);
+    watched.delete(runId);
+    watched.set(runId, { botId, threadId });
+    // ponytail: the 100 runs most recently seen going; raise it if a client watches more at once.
+    if (watched.size > 100) watched.delete(watched.keys().next().value!);
     if (successes.get(botId)?.runId !== runId) endSuccess(botId);
   };
   /** A watched run's outcome; the server's tool flag decides whether it celebrates. */
   const settle = (runId: string, botId: string, celebrates: boolean) => {
-    const threadId = watched.get(runId);
+    const threadId = watched.get(runId)?.threadId;
     if (threadId === undefined) {
       // The server no longer backs a success it once did: its thread was cleared.
       if (!celebrates && successes.get(botId)?.runId === runId) endSuccess(botId);
@@ -101,11 +104,15 @@ export function createLogoAvatarActivityStore() {
     }, LOGO_AVATAR_SUCCESS_MS);
     successes.set(botId, { runId, threadId, timer });
   };
-  /** Follows a live event's run lifecycle and reports whether it may change what shows. */
-  const follow = (event: LogoAvatarEvent): boolean => {
+  /**
+   * Follows a live event's run lifecycle and reports whether it may change what shows. An owed
+   * event, at or below a snapshot's cursor, still ends a run or clears its thread: the snapshot
+   * may have left that run out, but it never starts one.
+   */
+  const follow = (thread: Thread, event: LogoAvatarEvent, owed: boolean): boolean => {
     if (event.type === "thread.cleared") {
-      for (const [runId, threadId] of watched)
-        if (threadId === event.threadId) watched.delete(runId);
+      for (const [runId, run] of watched)
+        if (run.threadId === event.threadId) watched.delete(runId);
       for (const [botId, success] of successes)
         if (success.threadId === event.threadId) endSuccess(botId);
       return true;
@@ -113,6 +120,7 @@ export function createLogoAvatarActivityStore() {
     const { botId, runId } = event;
     if (!botId || !runId) return false;
     if (event.type === "run.started") {
+      if (owed) return false;
       if (!isBackgroundRunTrigger(String(event.payload.trigger ?? "")))
         watch(runId, botId, event.threadId);
       return true;
@@ -123,7 +131,14 @@ export function createLogoAvatarActivityStore() {
       event.type !== "run.failed"
     )
       return false;
-    settle(runId, botId, event.type === "run.completed" && event.payload.usedTools === true);
+    if (event.type === "run.completed") {
+      // An older worker sends no flag: the run stays watched for a snapshot to settle.
+      if (typeof event.payload.usedTools !== "boolean") return false;
+      settle(runId, botId, event.payload.usedTools);
+    } else if (watched.has(runId)) settle(runId, botId, false);
+    // A newer run stopping before it was seen going still replaces the success.
+    else if (!thread.runs.get(runId)?.signals.background && successes.get(botId)?.runId !== runId)
+      endSuccess(botId);
     return true;
   };
 
@@ -209,6 +224,16 @@ export function createLogoAvatarActivityStore() {
         stamp: ++stamp,
       });
     }
+    // A run it leaves out while showing another run of its bot here has ended or been overtaken.
+    const going = new Set(shown.filter((run) => isActive(run.status)).map((run) => run.id));
+    const bots = new Set(
+      [...(snapshot.completedRuns ?? []), ...shown]
+        .filter((run) => !isBackgroundRunTrigger(run.trigger))
+        .map((run) => run.botId),
+    );
+    for (const [runId, run] of watched)
+      if (run.threadId === snapshot.threadId && !going.has(runId) && bots.has(run.botId))
+        watched.delete(runId);
     publish();
   };
   /** Moves the shown activity to a live event and reports whether it changed. */
@@ -269,18 +294,25 @@ export function createLogoAvatarActivityStore() {
     apply(source: string, event: LogoAvatarEvent) {
       if (event.type === "heartbeat") return;
       const thread = own(source, event.threadId);
-      if (event.seq <= thread.cursor) return;
+      if (event.seq <= thread.cursor) {
+        if (follow(thread, event, true)) publish();
+        return;
+      }
       thread.cursor = event.seq;
-      const followed = follow(event);
+      const followed = follow(thread, event, false);
       if (projectEvent(thread, event) || followed) publish();
     },
     resetSource(source: string) {
+      const now = Date.now();
+      for (const [runId, run] of watched)
+        if (now - (run.detachedAt ?? now) > DETACHED_WATCH_MS) watched.delete(runId);
       for (const threadId of sources.get(source) ?? []) {
         const thread = threads.get(threadId);
         if (!thread) continue;
         thread.owners.delete(source);
         if (thread.owners.size) continue;
         threads.delete(threadId);
+        for (const run of watched.values()) if (run.threadId === threadId) run.detachedAt ??= now;
       }
       sources.delete(source);
       publish();

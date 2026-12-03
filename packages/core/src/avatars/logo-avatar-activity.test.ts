@@ -80,7 +80,7 @@ describe("character state from an event sequence", () => {
 
   it.each<[LogoAvatarActivity, LogoAvatarActivity]>([
     ["idle", "listening"],
-    ["success", "listening"],
+    ["success", "success"],
     ["error", "listening"],
     ["working", "working"],
     ["talking", "talking"],

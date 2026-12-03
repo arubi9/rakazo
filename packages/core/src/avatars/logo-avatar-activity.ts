@@ -61,14 +61,12 @@ export function organicAvatarPoseFor(activity: LogoAvatarActivity): OrganicAvata
   return "rest";
 }
 
-/** A person typing to a bot is listened to only while the bot has nothing else to show. */
+/** A person typing to a bot is listened to only while the bot rests or shows an error. */
 export function listeningActivity(
   activity: LogoAvatarActivity,
   listening: boolean,
 ): LogoAvatarActivity {
-  return listening && (activity === "idle" || activity === "success" || activity === "error")
-    ? "listening"
-    : activity;
+  return listening && (activity === "idle" || activity === "error") ? "listening" : activity;
 }
 
 /** Logo activity displayed by the selected avatar. */

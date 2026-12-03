@@ -8,7 +8,7 @@ import {
   runFailureError,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { botRunStatuses, runUsedTools, spaceIsShared } from "@rakazo/db";
+import { botRunStatuses, spaceIsShared } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_MESSAGE_PAGE_SIZE } from "../routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
@@ -196,7 +196,6 @@ export async function threadSnapshot(
           take: 50,
         }),
         botRunStatuses(tx, target.memberBotIds),
-        recentCompletedRuns(tx, target.threadId),
       ]);
       const liveEvents =
         activeRuns.length > 0
@@ -270,16 +269,20 @@ async function recentCompletedRuns(tx: Prisma.TransactionClient, threadId: strin
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 10,
   });
-  return Promise.all(
-    newest
-      .filter(
-        (run) =>
-          run.status === "completed" &&
-          !isBackgroundRunTrigger(run.trigger) &&
-          (run.completedAt?.getTime() ?? 0) >= since,
-      )
-      .map(async (run) => ({ ...mapRun(run), usedTools: await runUsedTools(tx, run.id) })),
+  const completed = newest.filter(
+    (run) =>
+      run.status === "completed" &&
+      !isBackgroundRunTrigger(run.trigger) &&
+      (run.completedAt?.getTime() ?? 0) >= since,
   );
+  if (!completed.length) return [];
+  // Each tool call leaves a kept `agent.tool.called` event, as `runUsedTools` reads for one run.
+  const withTools = await tx.event.groupBy({
+    by: ["runId"],
+    where: { runId: { in: completed.map((run) => run.id) }, type: "agent.tool.called" },
+  });
+  const used = new Set(withTools.map((row) => row.runId));
+  return completed.map((run) => ({ ...mapRun(run), usedTools: used.has(run.id) }));
 }
 
 /** Keep waiting asks and takeovers in the group headline ahead of newer busy runs. */

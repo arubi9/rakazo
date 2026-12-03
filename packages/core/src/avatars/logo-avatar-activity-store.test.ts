@@ -410,6 +410,119 @@ describe("a finished run", () => {
     expect(s.getActivity("bot-a")).toBe("idle");
   });
 
+  it.each<[string, (s: Store) => void]>([
+    [
+      "after a snapshot that leaves the run out",
+      (s) => {
+        s.hydrate("chat", snap(15, null));
+        expect(s.getActivity("bot-a")).toBe("idle");
+        s.apply("chat", event(14, "run.completed", tools));
+      },
+    ],
+    [
+      "before a snapshot that leaves the run out",
+      (s) => {
+        s.hydrate("chat", snap(2, run("running")));
+        s.apply("chat", event(14, "run.completed", tools));
+        expect(s.getActivity("bot-a")).toBe("success");
+        s.reconcile(snap(15, null));
+      },
+    ],
+  ])("celebrates a watched run's completion that arrives %s", (_, deliver) => {
+    const s = createLogoAvatarActivityStore();
+    startLive(s);
+    expect(s.getActivity("bot-a")).toBe("reading");
+    s.resetSource("chat");
+    deliver(s);
+    expect(s.getActivity("bot-a")).toBe("success");
+  });
+
+  it.each<[string, (s: Store) => void]>([
+    [
+      "after a snapshot that leaves the run out",
+      (s) => {
+        s.hydrate("chat", snap(6, null));
+        expect(s.getActivity("bot-a")).toBe("success");
+        s.apply("chat", event(6, "thread.cleared", {}, undefined));
+      },
+    ],
+    [
+      "before a snapshot that leaves the run out",
+      (s) => {
+        s.hydrate("chat", snap(3, null));
+        s.apply("chat", event(6, "thread.cleared", {}, undefined));
+        expect(s.getActivity("bot-a")).toBe("idle");
+        s.reconcile(snap(6, null));
+      },
+    ],
+  ])("ends a success when the clear of its thread arrives %s", (_, deliver) => {
+    const s = createLogoAvatarActivityStore();
+    startLive(s);
+    s.apply("chat", event(3, "run.completed", tools));
+    s.resetSource("chat");
+    deliver(s);
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("waits for a snapshot when an older worker completes a run without saying whether it used tools", () => {
+    const s = createLogoAvatarActivityStore();
+    startLive(s);
+    s.apply("chat", event(3, "run.completed"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+    s.reconcile(snap(4, null, [done()]));
+    expect(s.getActivity("bot-a")).toBe("success");
+  });
+
+  it("rests for good when the server says the run used no tool, whatever a snapshot says later", () => {
+    const s = createLogoAvatarActivityStore();
+    startLive(s);
+    s.apply("chat", event(3, "run.completed", { usedTools: false }));
+    expect(s.getActivity("bot-a")).toBe("idle");
+    s.reconcile(snap(4, null, [done()]));
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("ends a success when a newer run it never saw going is cancelled", () => {
+    const s = createLogoAvatarActivityStore();
+    startLive(s);
+    s.apply("chat", event(3, "run.completed", tools));
+    expect(s.getActivity("bot-a")).toBe("success");
+    s.apply("chat", event(4, "thread.message.created", { role: "user" }, "run-b"));
+    expect(s.getActivity("bot-a")).toBe("success");
+    // The send's snapshot shares the message's cursor, so it is dropped with run B queued.
+    s.reconcile(snap(4, run("queued", "run-b"), [done()]));
+    expect(s.getActivity("bot-a")).toBe("success");
+    s.apply("chat", event(5, "run.cancelled", {}, "run-b"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("ends a success a replacement snapshot gave once the newer run's owed cancel arrives", () => {
+    const s = createLogoAvatarActivityStore();
+    startLive(s);
+    s.resetSource("chat");
+    s.hydrate("chat", snap(5, null, [done()]));
+    expect(s.getActivity("bot-a")).toBe("success");
+    s.apply("chat", event(3, "run.completed", tools));
+    expect(s.getActivity("bot-a")).toBe("success");
+    s.apply("chat", event(4, "thread.message.created", { role: "user" }, "run-b"));
+    expect(s.getActivity("bot-a")).toBe("success");
+    s.apply("chat", event(5, "run.cancelled", {}, "run-b"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it.each<[number, string]>([
+    [30_000, "success"],
+    [91_000, "idle"],
+  ])("forgets a run left in a closed chat after a while (%i ms gives %s)", (away, shown) => {
+    const s = createLogoAvatarActivityStore();
+    startLive(s);
+    s.resetSource("chat");
+    vi.advanceTimersByTime(away);
+    s.resetSource("other-chat");
+    s.hydrate("chat", snap(5, null, [done()]));
+    expect(s.getActivity("bot-a")).toBe(shown);
+  });
+
   it("ends a success at once for a newer foreground run or a clear", () => {
     const s = createLogoAvatarActivityStore();
     const succeed = (seq: number, runId: string) => {
