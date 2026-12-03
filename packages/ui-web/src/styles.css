@@ -299,6 +299,13 @@
     0 0 10px color-mix(in srgb, var(--status-working) 60%, transparent);
 }
 
+/* A still, offscreen or hidden-tab picture takes each state's look at once. */
+.rakazo-bot-avatar:is([data-still="true"], [data-paused="true"]),
+.rakazo-bot-avatar:is([data-still="true"], [data-paused="true"])
+  :is(.rakazo-bot-avatar-ring, .rakazo-bot-avatar-picture) {
+  transition: none;
+}
+
 /* Under 24px a picture holds still: motion there reads as jitter. */
 @media (prefers-reduced-motion: no-preference) {
   /* Offscreen and hidden-tab pictures keep their place in each loop and draw no frames. */
@@ -317,6 +324,11 @@
     animation-play-state: var(--rakazo-avatar-play, running);
   }
 
+  /* The ring stays mounted so it can fade; it stops spinning once work ends. */
+  .rakazo-bot-avatar:not([data-working="true"]) .rakazo-bot-avatar-ring {
+    animation-play-state: paused;
+  }
+
   .rakazo-bot-avatar:not([data-still="true"])[data-activity="waiting"] .rakazo-bot-avatar-picture {
     animation: rakazo-avatar-attention 1.6s ease-in-out infinite;
     animation-play-state: var(--rakazo-avatar-play, running);
@@ -324,6 +336,7 @@
 
   .rakazo-bot-avatar:not([data-still="true"])[data-activity="success"] .rakazo-bot-avatar-picture {
     animation: rakazo-avatar-success 900ms ease-out;
+    animation-play-state: var(--rakazo-avatar-play, running);
   }
 
   .rakazo-bot-avatar:not([data-still="true"])[data-working="true"] .rakazo-bot-avatar-picture {

@@ -114,7 +114,6 @@ describe("BotAvatar", () => {
         <BotAvatar color="data:image/png;base64,abc" identity="maya" size={32} status={status} />,
       );
       expect(html).toContain('data-working="false"');
-      expect(html).not.toContain("rakazo-bot-avatar-ring");
     }
   });
 
@@ -124,7 +123,6 @@ describe("BotAvatar", () => {
     );
     expect(html).toContain("rakazo-bot-avatar-picture");
     expect(html).toContain('data-working="false"');
-    expect(html).not.toContain("rakazo-bot-avatar-ring");
   });
 
   it("does not treat arbitrary http(s) color values as remote images", () => {

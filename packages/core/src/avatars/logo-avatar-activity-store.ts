@@ -42,61 +42,61 @@ const PRIORITY: readonly LogoAvatarActivity[] = [
   "computer",
 ];
 
-const isRunSettled = (status: string) =>
-  status === "completed" || status === "cancelled" || status === "failed";
-
 /** How long a live, tool-using completion shows as success before the bot rests. */
 export const LOGO_AVATAR_SUCCESS_MS = 2000;
 
-/** Unfinished tool-using runs remembered while their feed may be detached. */
+/** Unfinished runs whose live start or tool calls are remembered while a feed may be detached. */
 export const LOGO_AVATAR_TOOL_RUN_LIMIT = 256;
+
+type Thread = {
+  /** The newest event seq a snapshot or event shows; display ignores anything older. */
+  cursor: number;
+  /** The newest event seq a feed started at or delivered; refreshed snapshots never move it. */
+  seen: number;
+  owners: Set<string>;
+  runs: Map<string, { signals: LogoAvatarSignals; stamp: number }>;
+  idleBots: Set<string>;
+};
+type LiveRun = { botId: string; threadId: string; background: boolean; tools: boolean };
 
 /**
  * Per-app live activity projection. Sources own thread lifetimes, while one cursor
  * per thread deduplicates overlapping chat/call feeds. Snapshots and reconnects
  * discard live provider/tool/composing detail: old events never become current activity.
- * Two live facts outlive them. Which unfinished foreground runs called a tool, so the first
- * live completion of one celebrates even after a snapshot overtook the stream; and that
- * success, held until its deadline, the bot's next foreground run or outcome, or its thread
- * being cleared or dropped.
+ * Success follows live events in their own order instead: a foreground run's first live
+ * completion after a live tool call shows success until its deadline, the bot's next
+ * foreground run or another run's outcome, its conversation being cleared, or `clear()`.
+ * A refreshed snapshot that overtook the stream changes none of that, and a feed
+ * reconnecting keeps it; only events older than where a feed started count as replay.
  */
 export function createLogoAvatarActivityStore() {
-  const threads = new Map<
-    string,
-    {
-      cursor: number;
-      owners: Set<string>;
-      runs: Map<string, { signals: LogoAvatarSignals; stamp: number }>;
-      idleBots: Set<string>;
-    }
-  >();
+  const threads = new Map<string, Thread>();
   const sources = new Map<string, Set<string>>();
   const listeners = new Set<() => void>();
   let activities = new Map<string, LogoAvatarActivity>();
   let backgroundOnly = new Set<string>();
   let stamp = 0;
-  const toolRuns = new Map<string, { botId: string; threadId: string }>();
+  const liveRuns = new Map<string, LiveRun>();
   const successes = new Map<
     string,
     { runId: string; threadId: string; timer: ReturnType<typeof setTimeout> }
   >();
   const endSuccess = (botId: string) => {
-    clearTimeout(successes.get(botId)?.timer);
+    const success = successes.get(botId);
+    if (!success) return false;
+    clearTimeout(success.timer);
     successes.delete(botId);
+    return true;
   };
-  const dropThreadSuccess = (threadId: string) => {
-    for (const [botId, success] of successes) if (success.threadId === threadId) endSuccess(botId);
-  };
-  const forgetThread = (threadId: string) => {
-    dropThreadSuccess(threadId);
-    for (const [runId, run] of toolRuns) if (run.threadId === threadId) toolRuns.delete(runId);
-  };
-  const rememberTools = (runId: string, botId: string, threadId: string) => {
-    toolRuns.delete(runId);
-    toolRuns.set(runId, { botId, threadId });
-    // ponytail: keeps the 256 most recent unfinished tool-using runs; one whose feed stays
-    // detached past that finishes without a success. Raise it if clients watch more at once.
-    if (toolRuns.size > LOGO_AVATAR_TOOL_RUN_LIMIT) toolRuns.delete(toolRuns.keys().next().value!);
+  /** A newer foreground run, or another run's outcome, replaces the bot's success. */
+  const supersede = (botId: string, runId: string) =>
+    successes.get(botId)?.runId !== runId && endSuccess(botId);
+  const remember = (runId: string, run: LiveRun) => {
+    liveRuns.delete(runId);
+    liveRuns.set(runId, run);
+    // ponytail: keeps the 256 most recent unfinished runs; one whose feed stays detached
+    // past that finishes without a success. Raise it if clients watch more at once.
+    if (liveRuns.size > LOGO_AVATAR_TOOL_RUN_LIMIT) liveRuns.delete(liveRuns.keys().next().value!);
   };
   const busyElsewhere = (botId: string, runId: string) =>
     [...threads.values()].some((thread) =>
@@ -108,20 +108,52 @@ export function createLogoAvatarActivityStore() {
           (isRunWorking(signals.status) || isRunWaitingOnUser(signals.status)),
       ),
     );
-  /** The first live completion of a remembered run, however late, shows success once. */
-  const celebrate = (runId: string) => {
-    const run = toolRuns.get(runId);
-    if (!run) return;
-    toolRuns.delete(runId);
-    if (busyElsewhere(run.botId, runId)) return;
-    endSuccess(run.botId);
+  const celebrate = (runId: string, { botId, threadId }: LiveRun) => {
+    endSuccess(botId);
     const timer = setTimeout(() => {
-      if (successes.get(run.botId)?.runId !== runId) return;
-      successes.delete(run.botId);
+      if (successes.get(botId)?.runId !== runId) return;
+      successes.delete(botId);
       publish();
     }, LOGO_AVATAR_SUCCESS_MS);
-    successes.set(run.botId, { runId, threadId: run.threadId, timer });
-    publish();
+    successes.set(botId, { runId, threadId, timer });
+    return true;
+  };
+  /** Records one live event's evidence and reports whether a success began or ended. */
+  const observe = (thread: Thread, event: LogoAvatarEvent): boolean => {
+    if (event.type === "thread.cleared") {
+      let ended = false;
+      for (const [botId, success] of successes)
+        if (success.threadId === event.threadId) ended = endSuccess(botId) || ended;
+      for (const [runId, run] of liveRuns)
+        if (run.threadId === event.threadId) liveRuns.delete(runId);
+      return ended;
+    }
+    const { botId, runId } = event;
+    if (!botId || !runId) return false;
+    const shown = thread.runs.get(runId)?.signals;
+    // A run first seen in a snapshot keeps that snapshot's provenance; an unknown one stays quiet.
+    const known =
+      liveRuns.get(runId) ??
+      (shown && { botId, threadId: event.threadId, background: shown.background, tools: false });
+    if (event.type === "run.started") {
+      // Another attempt of the same run (a resume or requeue) keeps its provenance and tools.
+      const background =
+        known?.background ?? isBackgroundRunTrigger(String(event.payload.trigger ?? ""));
+      remember(runId, { botId, threadId: event.threadId, background, tools: !!known?.tools });
+      return !background && supersede(botId, runId);
+    }
+    if (!known || known.background) return false;
+    if (event.type === "agent.tool.called") remember(runId, { ...known, tools: true });
+    if (
+      event.type !== "run.completed" &&
+      event.type !== "run.cancelled" &&
+      event.type !== "run.failed"
+    )
+      return false;
+    liveRuns.delete(runId);
+    return event.type === "run.completed" && known.tools && !busyElsewhere(botId, runId)
+      ? celebrate(runId, known)
+      : supersede(botId, runId);
   };
 
   const publish = () => {
@@ -175,7 +207,7 @@ export function createLogoAvatarActivityStore() {
   const own = (source: string, threadId: string) => {
     let thread = threads.get(threadId);
     if (!thread) {
-      thread = { cursor: -1, owners: new Set(), runs: new Map(), idleBots: new Set() };
+      thread = { cursor: -1, seen: -1, owners: new Set(), runs: new Map(), idleBots: new Set() };
       threads.set(threadId, thread);
     }
     thread.owners.add(source);
@@ -184,10 +216,7 @@ export function createLogoAvatarActivityStore() {
     sources.set(source, owned);
     return thread;
   };
-  const projectSnapshot = (
-    thread: NonNullable<ReturnType<typeof threads.get>>,
-    snapshot: LogoAvatarActivitySnapshot,
-  ) => {
+  const projectSnapshot = (thread: Thread, snapshot: LogoAvatarActivitySnapshot) => {
     thread.cursor = snapshot.cursor;
     thread.runs.clear();
     thread.idleBots.clear();
@@ -218,6 +247,42 @@ export function createLogoAvatarActivityStore() {
     }
     publish();
   };
+  /** Moves the shown activity to a live event and reports whether it changed. */
+  const projectEvent = (thread: Thread, event: LogoAvatarEvent): boolean => {
+    if (event.seq <= thread.cursor) return false;
+    thread.cursor = event.seq;
+    if (event.type === "thread.cleared") {
+      for (const run of thread.runs.values()) thread.idleBots.add(run.signals.botId);
+      if (event.botId) thread.idleBots.add(event.botId);
+      thread.runs.clear();
+      return true;
+    }
+    if (!event.botId || !event.runId) return false;
+    const previous = thread.runs.get(event.runId);
+    // A missed run start/absent snapshot has unknown provenance, including whether
+    // it is background work. Keep the status fallback generic until reconciled.
+    if (!previous && event.type !== "run.started") return false;
+    const signals = reduceLogoAvatarSignals(
+      previous?.signals ?? initialLogoAvatarSignals(event.botId),
+      event,
+    );
+    if (previous?.signals === signals) return false;
+    thread.idleBots.delete(event.botId);
+    thread.runs.set(event.runId, { signals, stamp: ++stamp });
+    if (!isRunWorking(signals.status) && !isRunWaitingOnUser(signals.status)) {
+      for (const [otherId, old] of thread.runs) {
+        if (
+          otherId !== event.runId &&
+          old.signals.botId === event.botId &&
+          old.signals.background === signals.background &&
+          !isRunWorking(old.signals.status) &&
+          !isRunWaitingOnUser(old.signals.status)
+        )
+          thread.runs.delete(otherId);
+      }
+    }
+    return true;
+  };
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -234,6 +299,8 @@ export function createLogoAvatarActivityStore() {
     },
     hydrate(source: string, snapshot: LogoAvatarActivitySnapshot) {
       const thread = own(source, snapshot.threadId);
+      // The feed starts here, so anything it or another feed sends from before is replay.
+      thread.seen = Math.max(thread.seen, snapshot.cursor);
       if (snapshot.cursor <= thread.cursor) return;
       projectSnapshot(thread, snapshot);
     },
@@ -243,58 +310,11 @@ export function createLogoAvatarActivityStore() {
     },
     apply(source: string, event: LogoAvatarEvent) {
       if (event.type === "heartbeat") return;
-      // A run's end counts even when a snapshot already moved the cursor past it.
-      if (event.runId && event.type === "run.completed") celebrate(event.runId);
-      else if (event.runId && (event.type === "run.cancelled" || event.type === "run.failed"))
-        toolRuns.delete(event.runId);
       const thread = own(source, event.threadId);
-      if (event.seq <= thread.cursor) return;
-      thread.cursor = event.seq;
-      if (event.type === "thread.cleared") {
-        forgetThread(event.threadId);
-        for (const run of thread.runs.values()) thread.idleBots.add(run.signals.botId);
-        if (event.botId) thread.idleBots.add(event.botId);
-        thread.runs.clear();
-        publish();
-        return;
-      }
-      if (!event.botId || !event.runId) return;
-      const previous = thread.runs.get(event.runId);
-      // A missed run start/absent snapshot has unknown provenance, including whether
-      // it is background work. Keep the status fallback generic until reconciled.
-      if (!previous && event.type !== "run.started") return;
-      const signals = reduceLogoAvatarSignals(
-        previous?.signals ?? initialLogoAvatarSignals(event.botId),
-        event,
-      );
-      if (previous?.signals === signals) return;
-      thread.idleBots.delete(event.botId);
-      thread.runs.set(event.runId, { signals, stamp: ++stamp });
-      const botId = event.botId;
-      const runId = event.runId;
-      // A newer foreground run, or another run's outcome, replaces the bot's success.
-      const ended = signals.status !== previous?.signals.status && isRunSettled(signals.status);
-      if (
-        (event.type === "run.started" || ended) &&
-        !signals.background &&
-        successes.get(botId)?.runId !== runId
-      )
-        endSuccess(botId);
-      if (event.type === "agent.tool.called" && !signals.background)
-        rememberTools(runId, botId, event.threadId);
-      if (!isRunWorking(signals.status) && !isRunWaitingOnUser(signals.status)) {
-        for (const [otherId, old] of thread.runs) {
-          if (
-            otherId !== runId &&
-            old.signals.botId === event.botId &&
-            old.signals.background === signals.background &&
-            !isRunWorking(old.signals.status) &&
-            !isRunWaitingOnUser(old.signals.status)
-          )
-            thread.runs.delete(otherId);
-        }
-      }
-      publish();
+      const live = event.seq > thread.seen;
+      if (live) thread.seen = event.seq;
+      const changed = live && observe(thread, event);
+      if (projectEvent(thread, event) || changed) publish();
     },
     resetSource(source: string) {
       for (const threadId of sources.get(source) ?? []) {
@@ -303,7 +323,6 @@ export function createLogoAvatarActivityStore() {
         thread.owners.delete(source);
         if (thread.owners.size) continue;
         threads.delete(threadId);
-        dropThreadSuccess(threadId);
       }
       sources.delete(source);
       publish();
@@ -311,7 +330,7 @@ export function createLogoAvatarActivityStore() {
     clear() {
       threads.clear();
       sources.clear();
-      toolRuns.clear();
+      liveRuns.clear();
       for (const botId of [...successes.keys()]) endSuccess(botId);
       publish();
     },

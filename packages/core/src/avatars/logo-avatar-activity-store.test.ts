@@ -205,6 +205,10 @@ describe("a finished run", () => {
     ...snapshot(cursor),
     run: { id: "run-a", botId: "bot-a", status, trigger: "user" as const },
   });
+  const newer = (cursor: number, status: "queued" | "cancelled") => ({
+    ...snapshot(cursor),
+    run: { id: "run-b", botId: "bot-a", status, trigger: "user" as const },
+  });
   it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
     [
       "the feed reconnects while the run is still going",
@@ -234,7 +238,55 @@ describe("a finished run", () => {
   });
 
   it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
+    ["a settled snapshot overtakes its tool call", (s) => s.reconcile(running(4, "completed"))],
+    ["a snapshot catches up to its tool call", (s) => s.reconcile(running(2))],
+  ])("celebrates live tool work when %s", (_, overtake) => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    overtake(s);
+    s.apply("chat", event(2, "agent.tool.called", read));
+    s.apply("chat", event(3, "run.completed"));
+    expect(s.getActivity("bot-a")).toBe("success");
+  });
+
+  it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
+    [
+      "the conversation being cleared",
+      (s) => {
+        s.reconcile({ ...snapshot(4), run: null });
+        s.apply("chat", event(3, "run.completed"));
+        s.apply("chat", event(4, "thread.cleared", {}, undefined));
+      },
+    ],
+    [
+      "a newer run that was queued and cancelled",
+      (s) => {
+        s.reconcile(newer(4, "queued"));
+        s.reconcile(newer(5, "cancelled"));
+        s.apply("chat", event(3, "run.completed"));
+        s.apply("chat", event(4, "run.started", { trigger: "user" }, "run-b"));
+        s.apply("chat", event(5, "run.cancelled", {}, "run-b"));
+      },
+    ],
+  ])("never lets an overtaken completion outlive %s", (_, overtaken) => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "agent.tool.called", read));
+    overtaken(s);
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
     ["a snapshot one event ahead", (s) => s.reconcile(running(4, "completed"))],
+    [
+      "its feed reconnecting",
+      (s) => {
+        s.resetSource("chat");
+        s.hydrate("chat", running(4, "completed"));
+      },
+    ],
     [
       "background work starting",
       (s) => s.apply("chat", event(4, "run.started", { trigger: "tickets" }, "run-bg")),
@@ -289,20 +341,13 @@ describe("a finished run", () => {
     s.apply("chat", event(1, "run.started", { trigger: "user" }));
     s.apply("chat", event(2, "agent.tool.called", read));
     s.apply("chat", event(3, "run.completed"));
-    const newer = (cursor: number, status: "queued" | "cancelled") => ({
-      ...snapshot(cursor),
-      run: { id: "run-b", botId: "bot-a", status, trigger: "user" as const },
-    });
     s.reconcile(newer(4, "queued"));
     expect(s.getActivity("bot-a")).toBe("working");
     s.reconcile(newer(5, "cancelled"));
     expect(s.getActivity("bot-a")).toBe("idle");
   });
 
-  it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
-    ["is cleared", (s) => s.apply("chat", event(4, "thread.cleared", {}, undefined))],
-    ["loses its last feed", (s) => s.resetSource("chat")],
-  ])("drops a success when its thread %s, and keeps another thread's", (_, drop) => {
+  it("drops a success when its thread is cleared, and keeps another thread's", () => {
     vi.useFakeTimers();
     const s = createLogoAvatarActivityStore();
     const succeed = (source: string, threadId: string, botId: string) => {
@@ -315,7 +360,7 @@ describe("a finished run", () => {
     };
     succeed("chat", "thread-a", "bot-a");
     succeed("group", "thread-b", "bot-b");
-    drop(s);
+    s.apply("chat", event(4, "thread.cleared", {}, undefined));
     expect(s.getActivity("bot-a")).toBe("idle");
     expect(s.getActivity("bot-b")).toBe("success");
   });

@@ -231,6 +231,9 @@
   :is(.rakazo-mascot-glance, .rakazo-mascot-bob, .rakazo-mascot-talk, .rakazo-mascot-scan) {
   animation-play-state: paused;
 }
+.rakazo-mascot-avatar[data-paused="true"] * {
+  transition: none;
+}
 .rakazo-mascot-avatar[data-still="true"],
 .rakazo-mascot-avatar[data-still="true"] * {
   animation: none;
