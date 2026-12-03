@@ -62,6 +62,14 @@ function Character() {
       </section>
       <section className="switcher" data-testid="switcher">
         <BotAvatar color="#3B82F6" identity="switch-bot" activity={state} size={120} />
+        <BotAvatar
+          color="#F97316"
+          avatarSet="rakazo"
+          identity="switch-logo"
+          activity={state}
+          size={120}
+        />
+        <BotAvatar color={portrait} identity="switch-photo" activity={state} size={120} />
         <div>
           {states.map((activity) => (
             <button key={activity} type="button" onClick={() => setState(activity)}>

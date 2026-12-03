@@ -114,10 +114,11 @@
   animation-name: logo-avatar-computer;
 }
 /*
- * A resting logo stays cheap on a page of them: it breathes on its svg box, which the
- * compositor runs, and both eyes blink on one track. Waiting and error hold their gaze.
+ * A logo breathes on its svg box in every state, so work starting or ending never cuts a
+ * breath short, and the compositor runs it. At rest both eyes blink on one track, which
+ * keeps a page of them cheap. Waiting and error hold their gaze.
  */
-.rakazo-logo-avatar[data-motion="true"][data-activity="idle"] {
+.rakazo-logo-avatar[data-motion="true"] {
   transform-origin: 50% 84%;
   animation: logo-avatar-rest 24s cubic-bezier(0.45, 0, 0.25, 1) var(--logo-blink-delay) infinite;
 }

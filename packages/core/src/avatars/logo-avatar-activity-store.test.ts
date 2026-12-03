@@ -3,6 +3,7 @@ import type { LogoAvatarEvent } from "./logo-avatar-activity.js";
 import {
   createLogoAvatarActivityStore,
   LOGO_AVATAR_SUCCESS_MS,
+  LOGO_AVATAR_TOOL_RUN_LIMIT,
 } from "./logo-avatar-activity-store.js";
 
 const event = (
@@ -235,13 +236,6 @@ describe("a finished run", () => {
   it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
     ["a snapshot one event ahead", (s) => s.reconcile(running(4, "completed"))],
     [
-      "the feed ending and reconnecting",
-      (s) => {
-        s.resetSource("chat");
-        s.hydrate("chat", running(5, "completed"));
-      },
-    ],
-    [
       "background work starting",
       (s) => s.apply("chat", event(4, "run.started", { trigger: "tickets" }, "run-bg")),
     ],
@@ -273,6 +267,80 @@ describe("a finished run", () => {
     succeed(6, "run-c");
     s.clear();
     expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("celebrates a live completion that arrives after a snapshot already passed it, once", () => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "agent.tool.called", read));
+    s.reconcile({ ...snapshot(4), run: null });
+    expect(s.getActivity("bot-a")).toBe("idle");
+    s.apply("chat", event(3, "run.completed"));
+    expect(s.getActivity("bot-a")).toBe("success");
+    vi.advanceTimersByTime(LOGO_AVATAR_SUCCESS_MS);
+    s.apply("call", event(3, "run.completed"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("drops an old success once a snapshot shows a newer run, even after that run ends", () => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "agent.tool.called", read));
+    s.apply("chat", event(3, "run.completed"));
+    const newer = (cursor: number, status: "queued" | "cancelled") => ({
+      ...snapshot(cursor),
+      run: { id: "run-b", botId: "bot-a", status, trigger: "user" as const },
+    });
+    s.reconcile(newer(4, "queued"));
+    expect(s.getActivity("bot-a")).toBe("working");
+    s.reconcile(newer(5, "cancelled"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
+    ["is cleared", (s) => s.apply("chat", event(4, "thread.cleared", {}, undefined))],
+    ["loses its last feed", (s) => s.resetSource("chat")],
+  ])("drops a success when its thread %s, and keeps another thread's", (_, drop) => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    const succeed = (source: string, threadId: string, botId: string) => {
+      s.apply(
+        source,
+        event(1, "run.started", { trigger: "user" }, `run-${botId}`, threadId, botId),
+      );
+      s.apply(source, event(2, "agent.tool.called", read, `run-${botId}`, threadId, botId));
+      s.apply(source, event(3, "run.completed", {}, `run-${botId}`, threadId, botId));
+    };
+    succeed("chat", "thread-a", "bot-a");
+    succeed("group", "thread-b", "bot-b");
+    drop(s);
+    expect(s.getActivity("bot-a")).toBe("idle");
+    expect(s.getActivity("bot-b")).toBe("success");
+  });
+
+  it("forgets a failed run's tools and keeps only the newest unfinished runs", () => {
+    const s = createLogoAvatarActivityStore();
+    const toolRun = (index: number) => {
+      const runId = `run-${index}`;
+      s.apply("chat", event(index * 2, "run.started", { trigger: "user" }, runId));
+      s.apply("chat", event(index * 2 + 1, "agent.tool.called", read, runId));
+    };
+    toolRun(1);
+    s.apply("chat", event(3.5, "run.failed", {}, "run-1"));
+    s.apply("retry", event(1, "run.completed", {}, "run-1", "thread-retry"));
+    expect(s.getActivity("bot-a")).toBe("error");
+    for (let index = 2; index <= LOGO_AVATAR_TOOL_RUN_LIMIT + 2; index++) toolRun(index);
+    s.resetSource("chat");
+    // The oldest detached run fell out of the record; the newest is still known.
+    s.apply("late", event(1, "run.completed", {}, "run-2", "thread-late"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+    s.apply(
+      "late",
+      event(2, "run.completed", {}, `run-${LOGO_AVATAR_TOOL_RUN_LIMIT + 2}`, "thread-late"),
+    );
+    expect(s.getActivity("bot-a")).toBe("success");
   });
 
   it("never turns a snapshot of a finished tool-using run into a success", () => {

@@ -44,10 +44,10 @@ test("photo working avatars show a visible ring while idle avatars only breathe"
   const idle = page.locator(".avatar-idle");
   await expect(idle).toHaveAttribute("data-working", "false");
   await expect(idle.locator(".rakazo-bot-avatar-ring")).toHaveCount(0);
-  await expect(idle.locator(".rakazo-bot-avatar-picture")).toHaveCSS(
-    "animation-name",
-    "rakazo-avatar-rest",
-  );
+  // The breath sits on the frame in every state, so starting work never cuts it short.
+  await expect(idle).toHaveCSS("animation-name", "rakazo-avatar-rest");
+  await expect(working).toHaveCSS("animation-name", "rakazo-avatar-rest");
+  await expect(idle.locator(".rakazo-bot-avatar-picture")).toHaveCSS("animation-name", "none");
   await captureScreenshot(page, testInfo, "avatar-photo-working-and-idle");
 });
 

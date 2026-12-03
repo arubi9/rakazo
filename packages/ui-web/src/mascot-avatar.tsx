@@ -1,7 +1,7 @@
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import { avatarEyeRects, avatarPhaseMs, botEyeTone, isLogoAvatarBusy } from "@rakazo/core";
 import type { CSSProperties, RefObject } from "react";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
@@ -46,7 +46,7 @@ export function MascotAvatar({
   useLayoutEffect(() => {
     if (ref.current && moving) syncAvatarAnimations(ref.current, phaseMs);
   }, [ref, moving, phaseMs]);
-  useAccent(ref, activity, moving && visible, unit);
+  useAccent(ref, activity, moving, visible, unit);
 
   return (
     <svg
@@ -123,23 +123,48 @@ export function eyeFill(bodyHex: string): string {
 
 /**
  * One-shot reactions on entering a state: a hop when work arrives or finishes well, a
- * shake when it fails. Each adds to whatever is still playing, so nothing snaps.
+ * shake when it fails. Each adds to whatever is still playing, so nothing snaps. They pause
+ * with the avatar's loops, and stop when it must hold still or goes away.
  */
 function useAccent(
   ref: RefObject<SVGSVGElement | null>,
   activity: LogoAvatarActivity,
-  enabled: boolean,
+  moving: boolean,
+  visible: boolean,
   unit: number,
 ) {
   const previous = useRef(activity);
+  const playing = useRef(new Set<Animation>());
   useLayoutEffect(() => {
     const before = previous.current;
     previous.current = activity;
-    if (!enabled || before === activity) return;
-    const accent = ref.current?.querySelector(".rakazo-mascot-accent");
+    if (!moving || !visible || before === activity) return;
     const frames = accentFrames(before, activity, unit);
-    if (frames) accent?.animate?.(frames.keyframes, { ...frames.timing, composite: "add" });
-  }, [ref, activity, enabled, unit]);
+    const accent =
+      frames &&
+      ref.current
+        ?.querySelector(".rakazo-mascot-accent")
+        ?.animate?.(frames.keyframes, { ...frames.timing, composite: "add" });
+    if (!accent) return;
+    playing.current.add(accent);
+    accent.onfinish = () => playing.current.delete(accent);
+  }, [ref, activity, moving, visible, unit]);
+  useEffect(() => {
+    for (const accent of playing.current) {
+      if (moving && visible) accent.play();
+      else if (moving) accent.pause();
+      else {
+        accent.cancel();
+        playing.current.delete(accent);
+      }
+    }
+  }, [moving, visible]);
+  useEffect(() => {
+    const accents = playing.current;
+    return () => {
+      for (const accent of accents) accent.cancel();
+    };
+  }, []);
 }
 
 const RESTING = new Set<LogoAvatarActivity>(["idle", "listening"]);

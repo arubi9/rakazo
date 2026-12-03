@@ -301,35 +301,34 @@
 
 /* Under 24px a picture holds still: motion there reads as jitter. */
 @media (prefers-reduced-motion: no-preference) {
+  /* Offscreen and hidden-tab pictures keep their place in each loop and draw no frames. */
+  .rakazo-bot-avatar[data-paused="true"] {
+    --rakazo-avatar-play: paused;
+  }
+
+  /* The breath sits on the frame in every state, so work never cuts it short. */
+  .rakazo-bot-avatar:not([data-still="true"]) {
+    animation: rakazo-avatar-rest 4.8s ease-in-out infinite;
+    animation-play-state: var(--rakazo-avatar-play, running);
+  }
+
   .rakazo-bot-avatar:not([data-still="true"]) .rakazo-bot-avatar-ring {
     animation: rakazo-avatar-spin 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    animation-play-state: var(--rakazo-avatar-play, running);
   }
 
-  .rakazo-bot-avatar:not([data-still="true"]) .rakazo-bot-avatar-picture {
-    animation: rakazo-avatar-rest 4.8s ease-in-out infinite;
-  }
-
-  /* Longhands, so a state never resets the paused play state below. */
   .rakazo-bot-avatar:not([data-still="true"])[data-activity="waiting"] .rakazo-bot-avatar-picture {
-    animation-name: rakazo-avatar-rest, rakazo-avatar-attention;
-    animation-duration: 4.8s, 1.6s;
+    animation: rakazo-avatar-attention 1.6s ease-in-out infinite;
+    animation-play-state: var(--rakazo-avatar-play, running);
   }
 
   .rakazo-bot-avatar:not([data-still="true"])[data-activity="success"] .rakazo-bot-avatar-picture {
-    animation-name: rakazo-avatar-rest, rakazo-avatar-success;
-    animation-duration: 4.8s, 900ms;
-    animation-timing-function: ease-in-out, ease-out;
-    animation-iteration-count: infinite, 1;
+    animation: rakazo-avatar-success 900ms ease-out;
   }
 
   .rakazo-bot-avatar:not([data-still="true"])[data-working="true"] .rakazo-bot-avatar-picture {
-    animation-name: rakazo-avatar-breathe;
-    animation-duration: 1.6s;
-  }
-
-  /* Offscreen and hidden-tab pictures keep their place in the loop and draw no frames. */
-  .rakazo-bot-avatar[data-paused="true"] :is(.rakazo-bot-avatar-picture, .rakazo-bot-avatar-ring) {
-    animation-play-state: paused;
+    animation: rakazo-avatar-breathe 1.6s ease-in-out infinite;
+    animation-play-state: var(--rakazo-avatar-play, running);
   }
 }
 
