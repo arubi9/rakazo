@@ -1552,6 +1552,10 @@ msgstr "请在系统设置中允许 Rakazo 使用语音识别和麦克风。"
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "请在设置中允许语音识别，或连接支持转写的语音服务。"
 
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Allow usage access"
+msgstr ""
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Allow writing"
 msgstr "允许写入"
@@ -4397,6 +4401,10 @@ msgstr "无法打开文字记录"
 msgid "Could not open this PDF."
 msgstr "无法打开此 PDF。"
 
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Could not pair this phone"
+msgstr ""
+
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
 msgstr "无法置顶页面。"
@@ -4581,6 +4589,7 @@ msgstr "无法运行例行任务"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
 #: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -7396,6 +7405,10 @@ msgstr "正在离开…"
 msgid "Left"
 msgstr "向左"
 
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Let bots read app usage"
+msgstr ""
+
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
 msgstr "允许 Bot 使用这台电脑"
@@ -9568,6 +9581,7 @@ msgstr "个人访问令牌"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Phone"
@@ -10247,6 +10261,7 @@ msgstr "移除"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
+#. placeholder {0}: phone.name
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -10312,6 +10327,10 @@ msgstr "要移除 {secretName} 吗？Bot 将无法再使用它。"
 #: apps/web/src/components/settings/TrustedLinkSitesSettings.tsx
 msgid "Remove {site}"
 msgstr "移除 {site}"
+
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Remove a phone before adding another"
+msgstr ""
 
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access"
@@ -12603,6 +12622,7 @@ msgid "The selected memory provider is not available in this build."
 msgstr "所选记忆提供商在此构建中不可用。"
 
 #: apps/mobile/lib/api/api.ts
+#: apps/mobile/lib/devices/paired-phone.ts
 msgid "The server changed while starting the request"
 msgstr "请求开始时服务器已更改"
 
@@ -12938,6 +12958,12 @@ msgstr "这将永久删除你的账户、Bot、对话、记忆、文件和已保
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "This permanently removes every message and stops current work. The chat remains available."
 msgstr "将永久删除全部消息并停止当前工作。聊天仍可使用。"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "This phone"
+msgstr ""
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "This removes every message and stops current work. The bot, computer, memory, and routines are kept."

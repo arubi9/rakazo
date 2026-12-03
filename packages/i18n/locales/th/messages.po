@@ -1546,6 +1546,10 @@ msgstr "อนุญาตให้ Rakazo ใช้การจดจำเส�
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "อนุญาตการจดจำเสียงพูดในการตั้งค่า หรือเชื่อมต่อผู้ให้บริการเสียงที่ถอดเสียงเป็นข้อความได้"
 
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Allow usage access"
+msgstr ""
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Allow writing"
 msgstr "อนุญาตการเขียน"
@@ -4391,6 +4395,10 @@ msgstr "เปิดบทถอดเสียงไม่สำเร็จ"
 msgid "Could not open this PDF."
 msgstr "เปิด PDF นี้ไม่สำเร็จ"
 
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Could not pair this phone"
+msgstr ""
+
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
 msgstr "ปักหมุดหน้าไม่สำเร็จ"
@@ -4575,6 +4583,7 @@ msgstr "รันรูทีนไม่สำเร็จ"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
 #: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -7390,6 +7399,10 @@ msgstr "กำลังออก…"
 msgid "Left"
 msgstr "ซ้าย"
 
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Let bots read app usage"
+msgstr ""
+
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
 msgstr "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้"
@@ -9562,6 +9575,7 @@ msgstr "Personal access token"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Phone"
@@ -10241,6 +10255,7 @@ msgstr "นำออก"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
+#. placeholder {0}: phone.name
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -10306,6 +10321,10 @@ msgstr "นำ {secretName} ออกไหม? บอทจะใช้ไม�
 #: apps/web/src/components/settings/TrustedLinkSitesSettings.tsx
 msgid "Remove {site}"
 msgstr "นำ {site} ออก"
+
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Remove a phone before adding another"
+msgstr ""
 
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access"
@@ -12597,6 +12616,7 @@ msgid "The selected memory provider is not available in this build."
 msgstr "ผู้ให้บริการความจำที่เลือกไม่มีให้ใช้ใน build นี้"
 
 #: apps/mobile/lib/api/api.ts
+#: apps/mobile/lib/devices/paired-phone.ts
 msgid "The server changed while starting the request"
 msgstr "เซิร์ฟเวอร์เปลี่ยนไปขณะเริ่มส่งคำขอ"
 
@@ -12932,6 +12952,12 @@ msgstr "บัญชี บอท การสนทนา ความจำ �
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "This permanently removes every message and stops current work. The chat remains available."
 msgstr "ข้อความทั้งหมดจะถูกลบอย่างถาวรและงานที่กำลังทำจะหยุด แชทยังใช้งานได้ต่อไป"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "This phone"
+msgstr ""
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "This removes every message and stops current work. The bot, computer, memory, and routines are kept."
