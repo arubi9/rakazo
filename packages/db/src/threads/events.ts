@@ -933,7 +933,7 @@ async function finalizeRunOnce(
       runId: input.runId,
       payload:
         input.outcome === "completed"
-          ? {}
+          ? { usedTools: await runUsedTools(tx, input.runId) }
           : { error: input.error, ...(retryable ? { retryable: true } : {}) },
     });
     await tx.event.deleteMany({
@@ -959,6 +959,14 @@ async function finalizeRunOnce(
     await tx.bot.update({ where: { id: input.botId }, data: { updatedAt: now } });
     return { threadId: lastEvent.threadId, seq: lastEvent.seq, continuationRunId, firstResponse };
   }, FINALIZE_TRANSACTION_OPTIONS);
+}
+
+/** Whether a run called any tool, in any attempt: each call leaves a kept `agent.tool.called` event. */
+export async function runUsedTools(tx: Prisma.TransactionClient, runId: string): Promise<boolean> {
+  return !!(await tx.event.findFirst({
+    where: { runId, type: "agent.tool.called" },
+    select: { id: true },
+  }));
 }
 
 export async function appendEventInTransaction(

@@ -163,5 +163,7 @@ export const RunSchema = z.object({
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),
+  /** On a completed run: whether it called any tool. */
+  usedTools: z.boolean().optional(),
 });
 export type Run = z.infer<typeof RunSchema>;

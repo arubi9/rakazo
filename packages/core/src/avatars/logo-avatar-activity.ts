@@ -97,10 +97,6 @@ export interface LogoAvatarSignals {
   composing: boolean;
   thinking: boolean;
   tools: readonly { executionId: string; name: string }[];
-  /** The run called a tool since it started, so finishing it was real work. */
-  usedTools: boolean;
-  /** Its completion was seen live after tool work; the store clears this after a moment. */
-  succeeded: boolean;
   cursor: number;
   background: boolean;
 }
@@ -112,8 +108,6 @@ export function initialLogoAvatarSignals(botId: string): LogoAvatarSignals {
     composing: false,
     thinking: false,
     tools: [],
-    usedTools: false,
-    succeeded: false,
     cursor: -1,
     background: false,
   };
@@ -139,7 +133,6 @@ const COMPUTER_TOOLS = new Set([
 export function logoAvatarActivity(signals: LogoAvatarSignals): LogoAvatarActivity {
   if (signals.background) return "idle";
   if (signals.status === "failed") return "error";
-  if (signals.status === "completed" && signals.succeeded) return "success";
   if (isRunWaitingOnUser(signals.status)) return "waiting";
   if (!isRunWorking(signals.status)) return "idle";
   const tool = signals.tools.at(-1)?.name;
@@ -168,9 +161,6 @@ export function reduceLogoAvatarSignals(
       runId: event.runId,
       status: "running",
       tools: [],
-      // Another attempt of the same run (a resume or requeue) keeps the work it already did.
-      usedTools: event.runId === previous.runId && previous.usedTools,
-      succeeded: false,
       composing: false,
       thinking: false,
       background: isBackgroundRunTrigger(String(event.payload.trigger ?? "")),
@@ -182,14 +172,7 @@ export function reduceLogoAvatarSignals(
     event.type === "run.cancelled" ||
     event.type === "run.failed"
   ) {
-    return {
-      ...next,
-      status: event.type.slice(4),
-      tools: [],
-      composing: false,
-      thinking: false,
-      succeeded: event.type === "run.completed" && previous.usedTools,
-    };
+    return { ...next, status: event.type.slice(4), tools: [], composing: false, thinking: false };
   }
   if (
     event.type === "run.waiting_input" ||
@@ -214,7 +197,6 @@ export function reduceLogoAvatarSignals(
       ...next,
       composing: false,
       thinking: false,
-      usedTools: true,
       tools: [
         ...previous.tools.filter((tool) => tool.executionId !== executionId),
         { name, executionId },

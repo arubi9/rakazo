@@ -67,12 +67,7 @@ describe("character state from an event sequence", () => {
     ["a takeover request", [start, ["computer.takeover.requested"]], "waiting"],
     ["a failed run", [start, ["run.failed"]], "error"],
     ["a cancelled run", [start, tool("read_file"), ["run.cancelled"]], "idle"],
-    ["a finish after tool work", [start, tool("read_file"), ["run.completed"]], "success"],
-    [
-      "a plain reply finishing",
-      [start, ["thread.progress", { delta: "Hi", streaming: true }], ["run.completed"]],
-      "idle",
-    ],
+    ["a finished run", [start, tool("read_file"), ["run.completed"]], "idle"],
     ["background work", [["run.started", { trigger: "tickets" }], tool("read_file")], "idle"],
     [
       "background work finishing",
@@ -81,27 +76,6 @@ describe("character state from an event sequence", () => {
     ],
   ])("%s shows %s", (_, steps, expected) => {
     expect(played(steps)).toBe(expected);
-  });
-
-  it("forgets a previous run's tool work when the next run starts", () => {
-    const next: Step = ["run.started", { trigger: "user" }, "run-2"];
-    expect(
-      played([start, tool("read_file"), ["run.completed"], next, ["run.completed", {}, "run-2"]]),
-    ).toBe("idle");
-  });
-
-  it("keeps the run's tool work when the same run starts again after waiting", () => {
-    expect(
-      played([
-        start,
-        tool("computer_act"),
-        ["agent.tool.completed", { executionId: "computer_act" }],
-        ["computer.takeover.requested"],
-        ["computer.takeover.released"],
-        ["run.started", { trigger: "resume" }],
-        ["run.completed"],
-      ]),
-    ).toBe("success");
   });
 
   it.each<[LogoAvatarActivity, LogoAvatarActivity]>([
@@ -127,7 +101,7 @@ describe("character state from an event sequence", () => {
 });
 
 describe("logo avatar activity from public events", () => {
-  it("follows confirmed reading, reply talking, computer use and a successful finish", () => {
+  it("follows confirmed reading, reply talking, computer use and completion", () => {
     let state = started();
     expect(logoAvatarActivity(state)).toBe("working");
     state = reduceLogoAvatarSignals(
@@ -155,7 +129,7 @@ describe("logo avatar activity from public events", () => {
     );
     expect(logoAvatarActivity(state)).toBe("computer");
     state = reduceLogoAvatarSignals(state, event(6, "run.completed"));
-    expect(logoAvatarActivity(state)).toBe("success");
+    expect(logoAvatarActivity(state)).toBe("idle");
   });
 
   it.each(["read_file", "web_fetch", "read_history", "skill_read"])(

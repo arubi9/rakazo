@@ -9,6 +9,7 @@ import {
   createDb,
   createGroupRepos,
   createRepos,
+  finalizeRun,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
@@ -225,6 +226,63 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     );
     expect(finished.snapshot.activeRuns).toEqual([]);
   }, 20_000);
+
+  it.each([true, false])(
+    "says whether a finished run used tools (%s), on its completion and in the snapshot",
+    async (usedTools) => {
+      const target = await botTarget();
+      const scope = { spaceId, userId, botId, threadId: target.threadId };
+      const task = await system.task.create({
+        data: { ...scope, prompt: "Read the sample notes", status: "running" },
+      });
+      const run = await system.run.create({
+        data: {
+          ...scope,
+          taskId: task.id,
+          status: "running",
+          trigger: "user",
+          startedAt: new Date(),
+          leaseOwner: "worker-1",
+          leaseFence: 1,
+        },
+      });
+      const attempt = await system.attempt.create({
+        data: { runId: run.id, fence: 1, status: "running" },
+      });
+      if (usedTools)
+        await system.$transaction((tx) =>
+          appendEventInTransaction(tx, {
+            ...scope,
+            runId: run.id,
+            type: "agent.tool.called",
+            payload: { name: "read_file", executionId: randomUUID() },
+          }),
+        );
+      await runAsTenant(actor, () =>
+        finalizeRun(prisma, {
+          ...scope,
+          runId: run.id,
+          taskId: task.id,
+          attemptId: attempt.id,
+          leaseOwner: "worker-1",
+          leaseFence: 1,
+          outcome: "completed",
+          blocks: [{ kind: "text", text: "Done." }],
+        }),
+      );
+      const completed = await system.event.findFirstOrThrow({
+        where: { runId: run.id, type: "run.completed" },
+      });
+      expect(completed.payload).toEqual({ usedTools });
+      const snapshot = await runAsTenant(actor, () =>
+        threadSnapshot({ prisma }, target, actor.userId),
+      );
+      expect(snapshot.completedRuns).toContainEqual(
+        expect.objectContaining({ id: run.id, status: "completed", usedTools }),
+      );
+    },
+    20_000,
+  );
 
   it("shows a takeover request made after the bot was resolved", async () => {
     const target = await botTarget();

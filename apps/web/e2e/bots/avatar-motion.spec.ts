@@ -16,7 +16,7 @@ test("photo working avatars show a visible ring while idle avatars only breathe"
   const picture = working.locator(".rakazo-bot-avatar-picture");
   const ring = working.locator(".rakazo-bot-avatar-ring");
   await expect(picture).toBeVisible();
-  await expect(ring).toBeVisible();
+  await expect(ring).toHaveCSS("opacity", "1");
 
   const overflow = await working.evaluate((el) => getComputedStyle(el).overflowX);
   const pictureOverflow = await picture.evaluate((el) => getComputedStyle(el).overflowX);
@@ -43,12 +43,45 @@ test("photo working avatars show a visible ring while idle avatars only breathe"
 
   const idle = page.locator(".avatar-idle");
   await expect(idle).toHaveAttribute("data-working", "false");
-  await expect(idle.locator(".rakazo-bot-avatar-ring")).toHaveCount(0);
+  // The ring stays mounted while idle, hidden, so starting work fades it in.
+  await expect(idle.locator(".rakazo-bot-avatar-ring")).toHaveCSS("opacity", "0");
   // The breath sits on the frame in every state, so starting work never cuts it short.
   await expect(idle).toHaveCSS("animation-name", "rakazo-avatar-rest");
   await expect(working).toHaveCSS("animation-name", "rakazo-avatar-rest");
-  await expect(idle.locator(".rakazo-bot-avatar-picture")).toHaveCSS("animation-name", "none");
+  // The working pulse stays mounted on an idle picture, paused, so it can settle when work ends.
+  await expect(idle.locator(".rakazo-bot-avatar-picture")).toHaveCSS(
+    "animation-play-state",
+    "paused",
+  );
   await captureScreenshot(page, testInfo, "avatar-photo-working-and-idle");
+});
+
+test("a photo's ring fades in on the same node when work starts", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/e2e/fixtures/avatar-motion.html");
+  const avatar = page.locator(".avatar-photo-toggle");
+  const ring = avatar.locator(".rakazo-bot-avatar-ring");
+  await expect(avatar).toHaveAttribute("data-working", "false");
+  await expect(ring).toHaveCSS("opacity", "0");
+  // Remembers the idle ring and listens for its opacity fade before anything changes.
+  await ring.evaluate((element) => {
+    const probe = window as unknown as { idleRing?: Element; ringFaded?: boolean };
+    probe.idleRing = element;
+    element.addEventListener("transitionrun", (event) => {
+      if ((event as TransitionEvent).propertyName === "opacity") probe.ringFaded = true;
+    });
+  });
+  await avatar.locator("xpath=..").getByRole("button").click();
+  await expect(avatar).toHaveAttribute("data-working", "true");
+  await expect
+    .poll(() =>
+      ring.evaluate((element) => {
+        const probe = window as unknown as { idleRing?: Element; ringFaded?: boolean };
+        return { same: element === probe.idleRing, faded: probe.ringFaded === true };
+      }),
+    )
+    .toEqual({ same: true, faded: true });
+  await expect(ring).toHaveCSS("opacity", "1");
 });
 
 test("photo avatars hold still with reduced motion and keep their state ring", async ({ page }) => {
@@ -110,7 +143,7 @@ test("working studio shapes move their body like organic avatars, with no ring",
   await page.goto("/e2e/fixtures/avatar-motion.html");
   const shape = page.locator(".avatar-shape-working");
   await expect(shape).toHaveAttribute("data-working", "true");
-  await expect(page.locator(".rakazo-bot-avatar-ring")).toHaveCount(1);
+  await expect(shape.locator(".rakazo-bot-avatar-ring")).toHaveCount(0);
   await expect(shape.locator(".rakazo-mascot-bob")).toHaveCSS("animation-name", "mascot-bob");
   await expect(shape.locator(".rakazo-mascot-bob")).toHaveCSS("animation-play-state", "running");
 });

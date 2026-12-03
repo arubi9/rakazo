@@ -24,7 +24,7 @@ export const newMobileAvatarSnapshotRequest = () => ++snapshotOrder;
 export function rememberMobileAvatarSnapshot(
   snapshot: Pick<
     ThreadSnapshot,
-    "threadId" | "cursor" | "botId" | "groupId" | "run" | "activeRuns"
+    "threadId" | "cursor" | "botId" | "groupId" | "run" | "activeRuns" | "completedRuns"
   >,
   order = newMobileAvatarSnapshotRequest(),
 ) {
@@ -48,6 +48,7 @@ export function rememberMobileAvatarSnapshot(
     botId: snapshot.botId,
     run: snapshot.run,
     activeRuns: snapshot.activeRuns,
+    completedRuns: snapshot.completedRuns,
   };
   snapshots.set(key, { order, value });
   projection.reconcile(value);
