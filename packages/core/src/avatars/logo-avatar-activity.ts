@@ -168,7 +168,8 @@ export function reduceLogoAvatarSignals(
       runId: event.runId,
       status: "running",
       tools: [],
-      usedTools: false,
+      // Another attempt of the same run (a resume or requeue) keeps the work it already did.
+      usedTools: event.runId === previous.runId && previous.usedTools,
       succeeded: false,
       composing: false,
       thinking: false,

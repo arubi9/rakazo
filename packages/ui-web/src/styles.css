@@ -192,20 +192,6 @@
   }
 }
 
-.rakazo-bot-avatar-ring {
-  animation: rakazo-avatar-spin 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  opacity: 0;
-  transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.rakazo-bot-avatar {
-  transition: box-shadow 180ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-ring {
-  opacity: 1;
-}
-
 @keyframes rakazo-avatar-breathe {
   0%,
   100% {
@@ -252,15 +238,34 @@
   100% {
     box-shadow:
       0 2px 5px rgb(0 0 0 / 0.5),
-      0 0 0 2px color-mix(in srgb, var(--success) 0%, transparent),
+      0 0 0 2px var(--success),
       0 0 12px color-mix(in srgb, var(--success) 0%, transparent);
   }
 }
 
-/* The uploaded picture stays exactly as uploaded; only its breathing and ring say the state. */
+/*
+ * The uploaded picture stays exactly as uploaded; a ring says the state and, when motion
+ * is welcome, a slow breathe and the ring's own motion add to it.
+ */
+.rakazo-bot-avatar {
+  transition: box-shadow 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rakazo-bot-avatar-ring {
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-ring {
+  opacity: 1;
+}
+
+.rakazo-bot-avatar-ring-working {
+  filter: drop-shadow(0 0 4px var(--status-working));
+}
+
 .rakazo-bot-avatar-picture {
   box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
-  animation: rakazo-avatar-rest 4.8s ease-in-out infinite;
   transition: box-shadow 220ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -271,9 +276,15 @@
 }
 
 .rakazo-bot-avatar[data-activity="waiting"] .rakazo-bot-avatar-picture {
-  animation:
-    rakazo-avatar-rest 4.8s ease-in-out infinite,
-    rakazo-avatar-attention 1.6s ease-in-out infinite;
+  box-shadow:
+    0 2px 5px rgb(0 0 0 / 0.5),
+    0 0 0 2px var(--warning);
+}
+
+.rakazo-bot-avatar[data-activity="success"] .rakazo-bot-avatar-picture {
+  box-shadow:
+    0 2px 5px rgb(0 0 0 / 0.5),
+    0 0 0 2px var(--success);
 }
 
 .rakazo-bot-avatar[data-activity="error"] .rakazo-bot-avatar-picture {
@@ -282,37 +293,50 @@
     0 0 0 2px var(--destructive);
 }
 
-.rakazo-bot-avatar[data-activity="success"] .rakazo-bot-avatar-picture {
-  animation:
-    rakazo-avatar-rest 4.8s ease-in-out infinite,
-    rakazo-avatar-success 900ms ease-out 1 both;
-}
-
-.rakazo-bot-avatar-ring-working {
-  filter: drop-shadow(0 0 4px var(--status-working));
-}
-
 .rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-picture {
-  animation: rakazo-avatar-breathe 1.6s ease-in-out infinite;
   box-shadow:
     0 0 0 2px var(--status-working),
     0 0 10px color-mix(in srgb, var(--status-working) 60%, transparent);
 }
 
-/* Under 24px an avatar holds its pose: motion there reads as jitter. */
-.rakazo-bot-avatar[data-still="true"] .rakazo-bot-avatar-picture,
-.rakazo-bot-avatar[data-still="true"] .rakazo-bot-avatar-ring {
-  animation: none;
+/* Under 24px a picture holds still: motion there reads as jitter. */
+@media (prefers-reduced-motion: no-preference) {
+  .rakazo-bot-avatar:not([data-still="true"]) .rakazo-bot-avatar-ring {
+    animation: rakazo-avatar-spin 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .rakazo-bot-avatar:not([data-still="true"]) .rakazo-bot-avatar-picture {
+    animation: rakazo-avatar-rest 4.8s ease-in-out infinite;
+  }
+
+  /* Longhands, so a state never resets the paused play state below. */
+  .rakazo-bot-avatar:not([data-still="true"])[data-activity="waiting"] .rakazo-bot-avatar-picture {
+    animation-name: rakazo-avatar-rest, rakazo-avatar-attention;
+    animation-duration: 4.8s, 1.6s;
+  }
+
+  .rakazo-bot-avatar:not([data-still="true"])[data-activity="success"] .rakazo-bot-avatar-picture {
+    animation-name: rakazo-avatar-rest, rakazo-avatar-success;
+    animation-duration: 4.8s, 900ms;
+    animation-timing-function: ease-in-out, ease-out;
+    animation-iteration-count: infinite, 1;
+  }
+
+  .rakazo-bot-avatar:not([data-still="true"])[data-working="true"] .rakazo-bot-avatar-picture {
+    animation-name: rakazo-avatar-breathe;
+    animation-duration: 1.6s;
+  }
+
+  /* Offscreen and hidden-tab pictures keep their place in the loop and draw no frames. */
+  .rakazo-bot-avatar[data-paused="true"] :is(.rakazo-bot-avatar-picture, .rakazo-bot-avatar-ring) {
+    animation-play-state: paused;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .rakazo-bot-avatar,
   .rakazo-bot-avatar-ring,
-  .rakazo-bot-avatar .rakazo-bot-avatar-picture {
-    animation: none;
-    transition: none;
-  }
-
-  .rakazo-bot-avatar {
+  .rakazo-bot-avatar-picture {
     transition: none;
   }
 }

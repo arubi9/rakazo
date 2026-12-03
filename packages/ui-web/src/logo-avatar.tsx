@@ -68,6 +68,7 @@ export const LogoAvatar = memo(function LogoAvatar({
       height={size}
       className={cn("rakazo-logo-avatar shrink-0", className)}
       data-activity={pose}
+      data-reaction={activity === "listening" || activity === "success" ? activity : undefined}
       data-working={pose !== "idle" && pose !== "error"}
       data-vector-body="true"
       data-motion={canMove}
@@ -128,7 +129,7 @@ export const LogoAvatar = memo(function LogoAvatar({
                   originalOrange={traits.originalOrange}
                 />
                 <g className="logo-avatar-gaze">
-                  <g className="logo-avatar-scan">
+                  <g className="logo-avatar-scan" style={{ transformOrigin: `50px ${eyes.cy}px` }}>
                     {[eyes.leftCx, eyes.rightCx].map((x, index) => (
                       <g
                         className={`logo-avatar-eye-lid logo-avatar-eye-${index}`}

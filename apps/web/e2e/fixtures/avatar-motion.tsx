@@ -49,6 +49,26 @@ createRoot(document.getElementById("root")!).render(
     </div>
     <div className="avatar-example">
       <BotAvatar
+        color={portrait}
+        identity="waiting-photo"
+        size={120}
+        activity="waiting"
+        className="avatar-waiting"
+      />
+      <span>Waiting</span>
+    </div>
+    <div className="avatar-example">
+      <BotAvatar
+        color={portrait}
+        identity="success-photo"
+        size={120}
+        activity="success"
+        className="avatar-success"
+      />
+      <span>Success</span>
+    </div>
+    <div className="avatar-example">
+      <BotAvatar
         color="#8B5CF6::shape_2"
         identity="working-shape"
         size={120}

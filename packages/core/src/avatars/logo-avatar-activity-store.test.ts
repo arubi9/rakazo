@@ -199,6 +199,91 @@ it("lets an idle observed chat retain generic work reported elsewhere", () => {
 describe("a finished run", () => {
   afterEach(() => vi.useRealTimers());
 
+  const read = { name: "read_file", executionId: "r" };
+  const running = (cursor: number, status: "running" | "completed" = "running") => ({
+    ...snapshot(cursor),
+    run: { id: "run-a", botId: "bot-a", status, trigger: "user" as const },
+  });
+  it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
+    [
+      "the feed reconnects while the run is still going",
+      (s) => {
+        s.resetSource("chat");
+        s.hydrate("chat", running(3));
+      },
+    ],
+    ["a routine snapshot arrives while it is still going", (s) => s.reconcile(running(3))],
+    [
+      "the run waits for a takeover and is queued again under the same id",
+      (s) => {
+        s.apply("chat", event(3, "computer.takeover.requested"));
+        s.apply("chat", event(4, "computer.takeover.released"));
+        s.apply("chat", event(5, "run.started", { trigger: "resume" }));
+      },
+    ],
+  ])("still celebrates tool work when %s before it finishes", (_, between) => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "agent.tool.called", read));
+    s.apply("chat", event(2.5, "agent.tool.completed", { executionId: "r" }));
+    between(s);
+    s.apply("chat", event(10, "run.completed"));
+    expect(s.getActivity("bot-a")).toBe("success");
+  });
+
+  it.each<[string, (s: ReturnType<typeof createLogoAvatarActivityStore>) => void]>([
+    ["a snapshot one event ahead", (s) => s.reconcile(running(4, "completed"))],
+    [
+      "the feed ending and reconnecting",
+      (s) => {
+        s.resetSource("chat");
+        s.hydrate("chat", running(5, "completed"));
+      },
+    ],
+    [
+      "background work starting",
+      (s) => s.apply("chat", event(4, "run.started", { trigger: "tickets" }, "run-bg")),
+    ],
+  ])("keeps a live success to its deadline through %s", (_, after) => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "agent.tool.called", read));
+    s.apply("chat", event(3, "run.completed"));
+    after(s);
+    expect(s.getActivity("bot-a")).toBe("success");
+    vi.advanceTimersByTime(LOGO_AVATAR_SUCCESS_MS);
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("ends a success at once for a newer foreground run or a clear", () => {
+    vi.useFakeTimers();
+    const s = createLogoAvatarActivityStore();
+    const succeed = (seq: number, runId: string) => {
+      s.apply("chat", event(seq, "run.started", { trigger: "user" }, runId));
+      s.apply("chat", event(seq + 1, "agent.tool.called", read, runId));
+      s.apply("chat", event(seq + 2, "run.completed", {}, runId));
+      expect(s.getActivity("bot-a")).toBe("success");
+    };
+    succeed(1, "run-a");
+    s.apply("chat", event(4, "run.started", { trigger: "user" }, "run-b"));
+    s.apply("chat", event(5, "run.cancelled", {}, "run-b"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+    succeed(6, "run-c");
+    s.clear();
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
+  it("never turns a snapshot of a finished tool-using run into a success", () => {
+    const s = createLogoAvatarActivityStore();
+    s.apply("chat", event(1, "run.started", { trigger: "user" }));
+    s.apply("chat", event(2, "agent.tool.called", read));
+    s.resetSource("chat");
+    s.hydrate("chat", running(5, "completed"));
+    expect(s.getActivity("bot-a")).toBe("idle");
+  });
+
   it("shows success for a moment after live tool work, then rests and tells subscribers", () => {
     vi.useFakeTimers();
     const s = createLogoAvatarActivityStore();

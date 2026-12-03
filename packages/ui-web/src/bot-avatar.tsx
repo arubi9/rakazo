@@ -20,6 +20,7 @@ import {
 } from "@rakazo/core";
 import { memo, useMemo } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
+import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
 import { eyeFill, MascotAvatar } from "./mascot-avatar.js";
@@ -105,43 +106,7 @@ export const BotAvatar = memo(function BotAvatar({
   );
 
   if (parsed.isImage && parsed.imageUrl) {
-    const busy = isLogoAvatarBusy(shown);
-    return (
-      <div
-        className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
-        data-activity={shown}
-        data-working={busy}
-        data-still={size < 24}
-        style={{ width: size, height: size }}
-      >
-        <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-          <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
-        </div>
-        {busy ? (
-          <svg
-            className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
-            style={{
-              inset: -4,
-              width: size + 8,
-              height: size + 8,
-            }}
-            viewBox="0 0 48 48"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="24"
-              cy="24"
-              r="22"
-              className="stroke-status-working"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              strokeDasharray="45 80"
-            />
-          </svg>
-        ) : null}
-      </div>
-    );
+    return <PhotoAvatar src={parsed.imageUrl} activity={shown} size={size} className={className} />;
   }
 
   if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
@@ -182,6 +147,57 @@ export const BotAvatar = memo(function BotAvatar({
     />
   );
 });
+
+/** The uploaded picture exactly as uploaded; a ring around it says the state. */
+function PhotoAvatar({
+  src,
+  activity,
+  size,
+  className,
+}: {
+  src: string;
+  activity: LogoAvatarActivity;
+  size: number;
+  className?: string;
+}) {
+  const still = size < 24;
+  const { ref, visible } = useAvatarMotionVisibility<HTMLDivElement>(!still);
+  const busy = isLogoAvatarBusy(activity);
+  return (
+    <div
+      ref={ref}
+      className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
+      data-activity={activity}
+      data-working={busy}
+      data-still={still}
+      data-paused={!visible}
+      style={{ width: size, height: size }}
+    >
+      <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+        <img src={src} alt="" className="h-full w-full object-cover" />
+      </div>
+      {busy ? (
+        <svg
+          className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
+          style={{ inset: -4, width: size + 8, height: size + 8 }}
+          viewBox="0 0 48 48"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle
+            cx="24"
+            cy="24"
+            r="22"
+            className="stroke-status-working"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeDasharray="45 80"
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+}
 
 function OrganicAvatar({
   color,

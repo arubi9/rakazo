@@ -5,7 +5,7 @@ import { logoAvatarFrame } from "../../../../packages/core/src/avatars/logo-avat
 import { logoAvatarTraits } from "../../../../packages/core/src/avatars/logo-avatar-traits";
 
 const identities = ["inbox-01", "scout-02", "studio-03", "atlas-04", "ledger-05", "muse-06"];
-// Web idle avatars hold still (SVG motion repaints on the main thread), so idle is not sampled.
+// Web idle breathes with its own light, mostly held loop instead of the native idle track, so idle is not sampled.
 const activities = ["reading", "writing", "thinking", "computer"] as const;
 test.use({ viewport: { width: 1260, height: 1120 } });
 

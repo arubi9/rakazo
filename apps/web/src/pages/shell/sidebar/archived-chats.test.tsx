@@ -17,7 +17,9 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 vi.mock("@rakazo/ui-web", () => ({
-  BotAvatar: () => null,
+  BotAvatar: ({ activity, status }: { activity?: string; status?: string }) => (
+    <span data-testid="bot-avatar" data-activity={activity} data-status={status} />
+  ),
   GroupAvatar: () => null,
   Button: ({ children, onClick, "aria-label": label }: ComponentProps<"button">) => (
     <button type="button" onClick={onClick} aria-label={label}>
@@ -86,7 +88,7 @@ async function render() {
   await act(async () =>
     root.render(
       <ArchivedChats
-        archivedBots={[{ id: "fixture-bot", name: "Sample bot" } as Bot]}
+        archivedBots={[{ id: "fixture-bot", name: "Sample bot", status: "running" } as Bot]}
         archivedGroups={[archivedGroup]}
         showSpaceSearch={false}
         rpc={rpc}
@@ -154,4 +156,11 @@ it("refreshes only after restore succeeds and shows no error", async () => {
   await act(async () => restore.resolve());
   expect(refreshBots).toHaveBeenCalledExactlyOnceWith(true);
   expect(toast.error).not.toHaveBeenCalled();
+});
+
+it("draws an archived bot at rest even while a run it started is still going", async () => {
+  await render();
+  const avatar = container.querySelector('[data-testid="bot-avatar"]')!;
+  expect(avatar.getAttribute("data-activity")).toBe("idle");
+  expect(avatar.hasAttribute("data-status")).toBe(false);
 });

@@ -42,6 +42,9 @@ const PRIORITY: readonly LogoAvatarActivity[] = [
   "computer",
 ];
 
+const isRunSettled = (status: string) =>
+  status === "completed" || status === "cancelled" || status === "failed";
+
 /** How long a live, tool-using completion shows as success before the bot rests. */
 export const LOGO_AVATAR_SUCCESS_MS = 2000;
 
@@ -49,6 +52,8 @@ export const LOGO_AVATAR_SUCCESS_MS = 2000;
  * Per-app live activity projection. Sources own thread lifetimes, while one cursor
  * per thread deduplicates overlapping chat/call feeds. Snapshots and reconnects
  * discard live provider/tool/composing detail: old events never become current activity.
+ * Two live facts survive them: that an unfinished run called a tool, and a success seen
+ * live, which lasts until its deadline, the bot's next foreground run or outcome, or `clear`.
  */
 export function createLogoAvatarActivityStore() {
   const threads = new Map<
@@ -65,6 +70,14 @@ export function createLogoAvatarActivityStore() {
   let activities = new Map<string, LogoAvatarActivity>();
   let backgroundOnly = new Set<string>();
   let stamp = 0;
+  // Live facts that outlive a thread's snapshot or feed: which unfinished runs called a
+  // tool, and which bots are showing a success seen live, until its deadline.
+  const toolRuns = new Set<string>();
+  const successes = new Map<string, { runId: string; timer: ReturnType<typeof setTimeout> }>();
+  const endSuccess = (botId: string) => {
+    clearTimeout(successes.get(botId)?.timer);
+    successes.delete(botId);
+  };
 
   const publish = () => {
     const grouped = new Map<string, { signals: LogoAvatarSignals; stamp: number }[]>();
@@ -96,9 +109,13 @@ export function createLogoAvatarActivityStore() {
           (previous, run) => (!previous || run.stamp > previous.stamp ? run : previous),
           undefined,
         );
-        next.set(botId, latest ? logoAvatarActivity(latest.signals) : "idle");
+        next.set(
+          botId,
+          successes.has(botId) ? "success" : latest?.signals.status === "failed" ? "error" : "idle",
+        );
       }
     }
+    for (const botId of successes.keys()) if (!grouped.has(botId)) next.set(botId, "success");
     if (
       next.size === activities.size &&
       [...next].every(([botId, value]) => activities.get(botId) === value) &&
@@ -109,12 +126,6 @@ export function createLogoAvatarActivityStore() {
     activities = next;
     backgroundOnly = nextBackgroundOnly;
     for (const listener of listeners) listener();
-  };
-  const settle = (threadId: string, runId: string) => {
-    const run = threads.get(threadId)?.runs.get(runId);
-    if (!run?.signals.succeeded) return;
-    run.signals = { ...run.signals, succeeded: false };
-    publish();
   };
   const own = (source: string, threadId: string) => {
     let thread = threads.get(threadId);
@@ -143,6 +154,7 @@ export function createLogoAvatarActivityStore() {
           ...initialLogoAvatarSignals(run.botId),
           runId: run.id,
           status: run.status,
+          usedTools: toolRuns.has(run.id),
           cursor: snapshot.cursor,
           background: isBackgroundRunTrigger(run.trigger),
         },
@@ -192,26 +204,48 @@ export function createLogoAvatarActivityStore() {
       // it is background work. Keep the status fallback generic until reconciled.
       if (!previous && event.type !== "run.started") return;
       const signals = reduceLogoAvatarSignals(
-        previous?.signals ?? initialLogoAvatarSignals(event.botId),
+        previous?.signals ?? {
+          ...initialLogoAvatarSignals(event.botId),
+          runId: event.runId,
+          usedTools: toolRuns.has(event.runId),
+        },
         event,
       );
       if (previous?.signals === signals) return;
       thread.idleBots.delete(event.botId);
       thread.runs.set(event.runId, { signals, stamp: ++stamp });
-      if (signals.succeeded && !previous?.signals.succeeded) {
-        const runId = event.runId;
-        setTimeout(() => settle(event.threadId, runId), LOGO_AVATAR_SUCCESS_MS);
+      const botId = event.botId;
+      const runId = event.runId;
+      // A newer foreground run, or another run's outcome, replaces the bot's success.
+      const ended = signals.status !== previous?.signals.status && isRunSettled(signals.status);
+      if (
+        (event.type === "run.started" || ended) &&
+        !signals.background &&
+        successes.get(botId)?.runId !== runId
+      )
+        endSuccess(botId);
+      // A failed run can be queued again; only a finished or cancelled one is done.
+      if (isRunSettled(signals.status) && signals.status !== "failed") toolRuns.delete(runId);
+      else if (signals.usedTools) toolRuns.add(runId);
+      if (signals.succeeded && !previous?.signals.succeeded && !signals.background) {
+        endSuccess(botId);
+        const timer = setTimeout(() => {
+          if (successes.get(botId)?.runId !== runId) return;
+          successes.delete(botId);
+          publish();
+        }, LOGO_AVATAR_SUCCESS_MS);
+        successes.set(botId, { runId, timer });
       }
       if (!isRunWorking(signals.status) && !isRunWaitingOnUser(signals.status)) {
-        for (const [runId, old] of thread.runs) {
+        for (const [otherId, old] of thread.runs) {
           if (
-            runId !== event.runId &&
+            otherId !== runId &&
             old.signals.botId === event.botId &&
             old.signals.background === signals.background &&
             !isRunWorking(old.signals.status) &&
             !isRunWaitingOnUser(old.signals.status)
           )
-            thread.runs.delete(runId);
+            thread.runs.delete(otherId);
         }
       }
       publish();
@@ -229,6 +263,8 @@ export function createLogoAvatarActivityStore() {
     clear() {
       threads.clear();
       sources.clear();
+      toolRuns.clear();
+      for (const botId of [...successes.keys()]) endSuccess(botId);
       publish();
     },
   };

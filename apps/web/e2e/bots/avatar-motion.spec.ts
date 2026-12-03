@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import { avatarIdentitySeed, avatarPhaseMs } from "@rakazo/core";
 import { captureScreenshot } from "../helpers/helpers";
 
+const escapeForRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 test("photo working avatars show a visible ring while idle avatars only breathe", async ({
   page,
 }, testInfo) => {
@@ -49,35 +51,56 @@ test("photo working avatars show a visible ring while idle avatars only breathe"
   await captureScreenshot(page, testInfo, "avatar-photo-working-and-idle");
 });
 
-test("photo avatar animations stay still when reduced motion is enabled", async ({ page }) => {
+test("photo avatars hold still with reduced motion and keep their state ring", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/e2e/fixtures/avatar-motion.html");
-
-  const avatar = page.locator(".avatar-working");
-  await expect(avatar).toBeVisible();
-  await expect(avatar).toHaveAttribute("data-working", "true");
-
-  const ring = avatar.locator(".rakazo-bot-avatar-ring");
-  const picture = avatar.locator(".rakazo-bot-avatar-picture");
+  const color = (token: string) =>
+    page.evaluate((name) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    }, token);
+  for (const [example, ring] of [
+    [".avatar-working", "--status-working"],
+    [".avatar-waiting", "--warning"],
+    [".avatar-success", "--success"],
+  ] as const) {
+    const avatar = page.locator(example);
+    await expect(avatar).toBeVisible();
+    const still = await avatar.evaluate((element) =>
+      element
+        .getAnimations({ subtree: true })
+        .map((track) => (track as CSSAnimation).animationName),
+    );
+    expect(still, example).toEqual([]);
+    await expect(avatar.locator(".rakazo-bot-avatar-picture")).toHaveCSS("animation-name", "none");
+    await expect(avatar.locator(".rakazo-bot-avatar-picture")).toHaveCSS(
+      "box-shadow",
+      new RegExp(escapeForRegExp(await color(ring))),
+    );
+  }
+  const ring = page.locator(".avatar-working .rakazo-bot-avatar-ring");
   await expect(ring).toBeVisible();
-  const snapshot = () =>
-    Promise.all([
-      ring.evaluate((el: SVGElement) => ({
-        animationName: getComputedStyle(el).animationName,
-        transform: getComputedStyle(el).transform,
-      })),
-      picture.evaluate((el) => ({
-        animationName: getComputedStyle(el).animationName,
-        transform: getComputedStyle(el).transform,
-      })),
-    ]);
-  const first = await snapshot();
-  await page.waitForTimeout(300);
-  const second = await snapshot();
+  await expect(ring).toHaveCSS("animation-name", "none");
+});
 
-  expect(first[0]?.animationName).toBe("none");
-  expect(first[1]?.animationName).toBe("none");
-  expect(second).toEqual(first);
+test("photo avatars pause their loops offscreen", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/e2e/fixtures/avatar-motion.html");
+  const avatar = page.locator(".avatar-working");
+  await expect(avatar).toHaveAttribute("data-paused", "false");
+  await avatar.evaluate((element) => {
+    element.closest<HTMLElement>(".avatar-example")!.style.marginTop = "2200px";
+  });
+  await expect(avatar).toHaveAttribute("data-paused", "true");
+  expect(
+    await avatar.evaluate((element) =>
+      element.getAnimations({ subtree: true }).every((track) => track.playState === "paused"),
+    ),
+  ).toBe(true);
 });
 
 test("working studio shapes move their body like organic avatars, with no ring", async ({

@@ -33,13 +33,13 @@ const started = () =>
     event(1, "run.started", { trigger: "user" }),
   );
 
-type Step = [ProductEvent["type"], ProductEvent["payload"]?];
+type Step = [ProductEvent["type"], ProductEvent["payload"]?, string?];
 const tool = (name: string): Step => ["agent.tool.called", { name, executionId: name }];
 const played = (steps: Step[]) =>
   logoAvatarActivity(
     steps.reduce(
-      (state, [type, payload], index) =>
-        reduceLogoAvatarSignals(state, event(index + 1, type, payload)),
+      (state, [type, payload, runId], index) =>
+        reduceLogoAvatarSignals(state, event(index + 1, type, payload, runId)),
       initialLogoAvatarSignals("bot-1"),
     ),
   );
@@ -84,9 +84,24 @@ describe("character state from an event sequence", () => {
   });
 
   it("forgets a previous run's tool work when the next run starts", () => {
-    expect(played([start, tool("read_file"), ["run.completed"], start, ["run.completed"]])).toBe(
-      "idle",
-    );
+    const next: Step = ["run.started", { trigger: "user" }, "run-2"];
+    expect(
+      played([start, tool("read_file"), ["run.completed"], next, ["run.completed", {}, "run-2"]]),
+    ).toBe("idle");
+  });
+
+  it("keeps the run's tool work when the same run starts again after waiting", () => {
+    expect(
+      played([
+        start,
+        tool("computer_act"),
+        ["agent.tool.completed", { executionId: "computer_act" }],
+        ["computer.takeover.requested"],
+        ["computer.takeover.released"],
+        ["run.started", { trigger: "resume" }],
+        ["run.completed"],
+      ]),
+    ).toBe("success");
   });
 
   it.each<[LogoAvatarActivity, LogoAvatarActivity]>([

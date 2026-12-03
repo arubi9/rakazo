@@ -177,7 +177,7 @@ const ComposerBody = memo(function Composer({
     end: number;
   } | null>(null);
   const draft = composition.text;
-  useComposerListening(listenerBotId, draft);
+  const listen = useComposerListening(listenerBotId, draft);
   const mentionBindings = composition.bindings;
   const compositionRef = useRef(composition);
   compositionRef.current = composition;
@@ -807,6 +807,7 @@ const ComposerBody = memo(function Composer({
               onBlur={() => setImeComposing(false)}
               onChange={(event) => {
                 completedSelection.current = null;
+                listen();
                 updateDraft(
                   event.target.value,
                   event.target.selectionStart,

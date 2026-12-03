@@ -6,6 +6,15 @@ import { BotAvatar } from "./bot-avatar.js";
 import { LogoAvatar } from "./logo-avatar.js";
 
 describe("logo-derived avatar prototype", () => {
+  it("draws listening and success as their own reactions on the resting pose", () => {
+    const html = (activity: "idle" | "listening" | "success") =>
+      renderToString(<LogoAvatar identity="maya" activity={activity} />);
+    expect(html("listening")).toContain('data-reaction="listening"');
+    expect(html("success")).toContain('data-reaction="success"');
+    expect(html("idle")).not.toContain("data-reaction");
+    for (const activity of ["listening", "success"] as const)
+      expect(html(activity)).toContain('data-activity="idle"');
+  });
   it("uses the shared identity colour during SSR when no saved choice is supplied", () => {
     for (const identity of ["seed-bot-1", "seed-bot-2"]) {
       const expected = seededLogoAvatarColor(identity);
